@@ -1,4 +1,5 @@
 import { defineConfig } from "vite";
+import tailwindcss from '@tailwindcss/vite'
 // @ts-expect-error type error without @types/node package
 import process from "node:process";
 const host = process.env.TAURI_DEV_HOST;
@@ -27,4 +28,7 @@ export default defineConfig(() => ({
       ignored: ["**/src-tauri/**"],
     },
   },
+  plugins: [
+    tailwindcss(),
+  ]
 }));
