@@ -5,6 +5,7 @@
     "npm:@tauri-apps/api@2": "2.12.1",
     "npm:@tauri-apps/cli@2": "2.12.1",
     "npm:@tauri-apps/plugin-opener@2": "2.7.0",
+    "npm:@tauri-apps/plugin-sql@2.5": "2.5.0",
     "npm:tailwindcss@^4.3.3": "4.3.3",
     "npm:typescript@~6.0.3": "6.0.3",
     "npm:vite@^8.0.16": "8.3.4"
@@ -296,6 +297,12 @@
         "@tauri-apps/api"
       ]
     },
+    "@tauri-apps/plugin-sql@2.5.0": {
+      "integrity": "sha512-wHzfXAgMbn3G1xWQWM1LlWLJkBEfO2CkAWvu+VYigRBXBocPXZqvGEkYWSM1RrZSSc4iJYAWXkFZrgTyu8zBkw==",
+      "dependencies": [
+        "@tauri-apps/api"
+      ]
+    },
     "detect-libc@2.1.2": {
       "integrity": "sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ=="
     },
@@ -566,6 +573,7 @@
         "npm:@tauri-apps/api@2",
         "npm:@tauri-apps/cli@2",
         "npm:@tauri-apps/plugin-opener@2",
+        "npm:@tauri-apps/plugin-sql@2.5",
         "npm:tailwindcss@^4.3.3",
         "npm:typescript@~6.0.3",
         "npm:vite@^8.0.16"
