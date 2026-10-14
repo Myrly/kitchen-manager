@@ -1,27 +1,19 @@
 import { customElement, state } from 'lit/decorators.js';
 import { BaseComponent } from './base.component';
 import { html, unsafeStatic } from 'lit/static-html.js';
-
-type Route = {
-  path: string;
-  component: string;
-}
+import { ROUTES, DEFAULT_ROUTE } from './routes';
+import { router } from './router.service';
 
 @customElement('app-router')
 export class RouterComponent extends BaseComponent {
   @state() private currentComponent = 'page-home';
-  @state() private params: Record<string, string> = {};
-
-  private routes: Route[] = [
-    { path: '/', component: 'page-home' },
-    { path: '/users', component: 'page-home' },
-    { path: '/settings', component: 'page-home' },
-  ];
+  // @state() private params: Record<string, string> = {};
 
   private boundResolve = () => this.resolve();
 
   connectedCallback(): void {
     super.connectedCallback();
+    router.onNavigate(() => this.resolve());
     window.addEventListener('popstate', () => this.boundResolve);
     document.addEventListener('click', this.handleLinkClick);
     this.resolve();
@@ -43,15 +35,10 @@ export class RouterComponent extends BaseComponent {
     }
   }
 
-  navigate(path: string) {
-    history.pushState(null, '', path);
-    this.resolve();
-  }
-
   private resolve() {
     const path = location.pathname;
-    const match = this.routes.find(r => r.path === path);
-    this.currentComponent = match?.component ?? 'page-home'; // OR 'page-not-found' if any
+    const match = ROUTES.find(r => r.path === path);
+    this.currentComponent = match?.component ?? DEFAULT_ROUTE.component; // OR 'page-not-found' if any
   }
 
   override render() {

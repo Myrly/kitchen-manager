@@ -13,4 +13,8 @@ export class BaseComponent extends LitElement {
     return html``;
   }
 
+  override updated(_changedProperties: Map<string, any>): void {
+    return;
+  }
+
 }

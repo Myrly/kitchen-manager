@@ -2,8 +2,9 @@ import { html } from "lit";
 import { customElement } from "lit/decorators.js";
 import { BaseComponent } from "./core/base.component";
 
-import './core/router';
+import './core/router.component';
 import './pages/home.component';
+import './shared/nav/nav.component'
 
 @customElement('app-root')
 export class AppComponent extends BaseComponent {
@@ -14,7 +15,7 @@ export class AppComponent extends BaseComponent {
           <div class="p-6 border-b border-slate-700">
             <h1 class="text-xl font-bold tracking-tight">Kitchen Manager</h1>
           </div>
-          <!--<app-nav class="flex-1"></app-nav>-->
+          <app-nav class="flex-1"></app-nav>
         </aside>
 
         <div class="flex-1 flex flex-col overflow-hidden">
