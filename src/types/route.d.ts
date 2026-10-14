@@ -4,5 +4,5 @@ export type Route = {
   component: string;
   label?: string;
   icon?: string;
-  hidden?: string;
+  hidden?: boolean;
 };

@@ -2,7 +2,7 @@ import { html } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { BaseComponent } from "../core/base.component";
 
-import "../shared/ui/stat-card.component";
+import "../ui/stat-card.component";
 
 interface Stat {
   label: string;
