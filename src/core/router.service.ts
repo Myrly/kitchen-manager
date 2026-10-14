@@ -1,3 +1,6 @@
+import { Route } from "../types/route";
+import { ROUTES } from "./routes";
+
 type Listener = (path: string) => void;
 
 class RouterService {
@@ -13,6 +16,11 @@ class RouterService {
 
   pwd(): string {
     return this.currentPath;
+  }
+
+  route(): Route {
+    console.log(this.currentPath);
+    return ROUTES.find(route => route.path === this.currentPath) || ROUTES[0];
   }
 
   onNavigate(callback: Listener) {

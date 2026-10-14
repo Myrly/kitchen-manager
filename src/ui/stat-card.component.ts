@@ -1,6 +1,6 @@
 import { html } from "lit";
 import { customElement, property } from "lit/decorators.js";
-import { BaseComponent } from "../../core/base.component";
+import { BaseComponent } from "../core/base.component";
 
 @customElement("stat-card")
 export class StatCardComponent extends BaseComponent {

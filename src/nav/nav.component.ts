@@ -1,8 +1,8 @@
-import { BaseComponent } from "../../core/base.component";
+import { BaseComponent } from "../core/base.component";
 import { customElement } from "lit/decorators.js";
 import { html } from "lit";
-import { ROUTES } from "../../core/routes";
-import { router } from "../../core/router.service";
+import { ROUTES } from "../core/routes";
+import { router } from "../core/router.service";
 
 @customElement('app-nav')
 export class NavComponent extends BaseComponent {
@@ -19,7 +19,6 @@ export class NavComponent extends BaseComponent {
   }
 
   private checkNewSelectedPath(): void {
-    // const SELECTED_CLASS = 'text-amber-300';
     ROUTES.forEach(route => {
       let routeElement = document.getElementById(route.id);
       if (router.pwd() === route.path) {
@@ -37,10 +36,13 @@ export class NavComponent extends BaseComponent {
           if (route.hidden) return;
           return html`
             <h3
-              class="
-              select-none
+              class="select-none
               cursor-pointer
-              aria-selected:text-amber-300
+              rounded-full
+              px-4
+              py-1
+              hover:bg-black/20
+              aria-selected:text-white/50
               "
               id="${route.id}">
                 ${route.label}
