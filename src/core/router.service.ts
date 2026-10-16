@@ -1,4 +1,4 @@
-import { Route } from "../types/route";
+import { Route } from "../types/core/route";
 import { ROUTES } from "./routes";
 
 type Listener = (path: string) => void;
