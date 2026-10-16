@@ -1,35 +1,58 @@
-import { html } from "lit";
-import { customElement } from "lit/decorators.js";
+import { html, nothing } from "lit";
+import { customElement, state } from "lit/decorators.js";
 import { BaseComponent } from "./core/base.component";
-import { router } from "./core/router.service";
 
 import './core/router.component';
 import './pages/home.component';
-import './nav/nav.component'
+import './pages/config.component';
+import './nav/nav.component';
+import './ui/core/titlebar.component';
+import { renderIcons } from "./core/icons";
 
 
 @customElement('app-root')
 export class AppComponent extends BaseComponent {
-  // connectedCallback(): void {
-  //   // router.onNavigate(() => this.updatePageTitle(''));
-  // }
 
-  private updatePageTitle(path: string) {
-    console.log(path);
+  @state() private isSidebarOpen: boolean = true;
+
+  private toggleSidebar() {
+    this.isSidebarOpen = !this.isSidebarOpen;
+  }
+
+  override updated() {
+    renderIcons();
   }
 
   override render() {
     return html`
-      <div class="flex h-screen bg-gray-50">
-        <aside class="w-48 bg-lime-900 text-white flex flex-col">
-          <div class="p-6 border-b border-lime-700">
-            <img src="../../icons/app-icon.png" alt="Logo">
+      <div class="flex h-screen bg-lime-900 rounded-2xl sidebar">
+        ${this.isSidebarOpen ? html`<aside class="w-48 text-amber-50 flex flex-col">
+          <div class="p-6 border-b border-lime-700" data-tauri-drag-region>
+            <img data-tauri-drag-region src="../../icons/app-icon.png" alt="Logo">
           </div>
-          <app-nav class="flex-1"></app-nav>
-        </aside>
+          <app-nav data-tauri-drag-region class="flex-1"></app-nav>
+        </aside>` : nothing}
 
-        <div class="flex-1 flex flex-col overflow-hidden">
-          <main class="flex-1 overflow-y-auto p-8">
+        <button
+          @click=${this.toggleSidebar}
+          class="w-8 h-8 text-amber-50 rounded-md
+                fixed bottom-4 left-4 z-10 p-1
+                hover:bg-black/30 cursor-pointer
+                flex justify-center align-middle
+                ${!this.isSidebarOpen ? 'bg-lime-900' : ''}">
+          ${this.isSidebarOpen
+            ? html`<i con='panel-left-close'></i>`
+            : html`<i con='panel-left-open'></i>`
+          }
+        </button>
+
+        <app-titlebar class="fixed w-full"></app-titlebar>
+        <div class="flex-1 flex flex-col overflow-hidden mt-8">
+          <main class="flex-1 overflow-y-auto p-8 bg-gray-50
+            ${this.isSidebarOpen
+                ? 'rounded-tl-2xl rounded-br-2xl'
+                : 'rounded-b-2xl'
+            }">
             <app-router></app-router>
           </main>
         </div>

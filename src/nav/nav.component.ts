@@ -31,20 +31,25 @@ export class NavComponent extends BaseComponent {
 
   override render() {
     return html`
-      <div class="flex flex-col gap-6 p-6">
+      <div class="flex flex-col gap-6 p-6" data-tauri-drag-region>
         ${ROUTES.map(route => {
           if (route.hidden) return;
           return html`
             <h3
               class="select-none
               cursor-pointer
-              rounded-full
+              rounded-lg
               px-4
-              py-1
+              py-2
+              flex
+              gap-2
+              align-middle
               hover:bg-black/20
-              aria-selected:text-white/50
+              aria-selected:text-amber-50/50
+              text-sm
               "
               id="${route.id}">
+                <!--<i con="${route.icon}" class="h-5"></i>-->
                 ${route.label}
               </h3>
           `;
