@@ -8,7 +8,7 @@ export const ROUTES: Route[] = [
   { id: 'production-sheet', path: '/production-sheet', component: 'page-production-sheet', hidden: true },
   { id: 'menu', path: '/menu', component: 'page-menu', label: 'Menu', icon: 'scroll-text' },
   { id: 'stats', path: '/stats', component: 'page-stats', label: 'Statistiques', icon: 'chart-pie' },
-  { id: 'current-productions', path: '/current-productions', component: 'page-current-production', label: 'Productions actuelles', icon: 'calendar' },
+  { id: 'current-productions', path: '/current-productions', component: 'page-current-production', label: 'Productions en cours', icon: 'calendar' },
 ];
 
 export const DEFAULT_ROUTE: Route = ROUTES[0];

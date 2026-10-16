@@ -3,6 +3,7 @@ import { customElement, state } from "lit/decorators.js";
 import { BaseComponent } from "../core/base.component";
 
 import "../ui/stat-card.component";
+import "../ui/core/loader.component"
 
 interface Stat {
   label: string;
@@ -34,11 +35,7 @@ export class HomeComponent extends BaseComponent {
 
   override render() {
     if (this.loading) {
-      return html`
-        <div class="flex items-center justify-center h-64">
-          <div class="animate-spin w-8 h-8 border-4 border-green-600 border-t-transparent rounded-full"></div>
-        </div>
-      `;
+      return html`<app-loader></app-loader>`;
     }
 
     return html`
