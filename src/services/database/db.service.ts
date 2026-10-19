@@ -1,6 +1,6 @@
 import Database from "@tauri-apps/plugin-sql";
 import { pathService } from "./path.service";
-import type { User } from "../types/test/user";
+import { runMigrations } from "./migrations";
 
 type LockHolder = 'chef-a' | 'chef-b';
 
@@ -23,7 +23,7 @@ class DBService {
     await this.db.execute('PRAGMA busy_timeout=5000');
     await this.db.execute('PRAGMA synchronous=FULL');
 
-    await this.migrate();
+    await runMigrations();
     this._initialized = true;
   }
 
@@ -41,7 +41,7 @@ class DBService {
     await this.db.execute('PRAGMA busy_timeout=5000');
     await this.db.execute('PRAGMA synchronous=FULL');
 
-    await this.migrate();
+    await runMigrations();
     this._initialized = true;
   }
 
@@ -50,22 +50,32 @@ class DBService {
     return this.db;
   }
 
-  private async migrate() {
-    const db = this.dbOrThrow;
-    await db.execute(`
-      CREATE TABLE IF NOT EXISTS _lock (
-        id INTEGER PRIMARY KEY CHECK (id = 1),
-        holder TEXT NOT NULL,
-        acquired_at TEXT NOT NULL
-      )
-    `);
-    await db.execute(`
-      CREATE TABLE IF NOT EXISTS users (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        name TEXT NOT NULL,
-        email TEXT
-      )
-    `);
+  /** Read query. Always safe — WAL allows concurrent readers. */
+  select<T>(sql: string, params: unknown[] = []): Promise<T[]> {
+    return this.dbOrThrow.select<T[]>(sql, params);
+  }
+
+  /** Single row or null. */
+  async selectOne<T>(sql: string, params: unknown[] = []): Promise<T | null> {
+    const rows = await this.dbOrThrow.select<T[]>(sql, params);
+    return rows[0] ?? null;
+  }
+
+  /** Raw write, no lock. Use for migrations / setup only. */
+  async execute(sql: string, params: unknown[] = []): Promise<void> {
+    await this.dbOrThrow.execute(sql, params);
+    return;
+  }
+
+  async withLock<T>(fn: () => Promise<T>): Promise<T> {
+    if (!(await this.acquireLock())) {
+      throw new Error('Another user is currently editing. Try again later.');
+    }
+    try {
+      return await fn();
+    } finally {
+      await this.releaseLock();
+    }
   }
 
   private async acquireLock(): Promise<boolean> {
@@ -92,29 +102,6 @@ class DBService {
     await this.dbOrThrow.execute('DELETE FROM _lock WHERE id = 1 AND holder = $1', [this.holder]);
   }
 
-  private async withLock<T>(fn: () => Promise<T>): Promise<T> {
-    if (!(await this.acquireLock())) {
-      throw new Error('Another user is currently editing. Try again later.');
-    }
-    try {
-      return await fn();
-    } finally {
-      await this.releaseLock();
-    }
-  }
-
-  async getUsers(): Promise<User[]> {
-    return this.dbOrThrow.select<User[]>('SELECT * FROM users');
-  }
-
-  async createUser(user: User): Promise<void> {
-    await this.withLock(async () => {
-      await this.dbOrThrow.execute(
-        'INSERT INTO users (name, email) VALUES ($1, $2)',
-        [user.name, user.email],
-      );
-    });
-  }
 }
 
 export const db = new DBService('chef-a');

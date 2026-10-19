@@ -2,7 +2,7 @@ import { html } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { BaseComponent } from "../core/base.component";
 import { User } from "../types/test/user";
-import { db } from "../services/db.service";
+import { userService } from "../services/user.service";
 
 import "../ui/core/loader.component"
 
@@ -14,12 +14,12 @@ export class ConfigComponent extends BaseComponent {
 
   override async connectedCallback() {
     super.connectedCallback();
-    this.users = await db.getUsers();
+    this.users = await userService.getUsers();
     this.loading = false;
   }
 
   private async addUser(): Promise<void> {
-    await db.createUser({id: 0, name: 'Jake Peralta', email: 'jacob.peralta@nypd.gov'});
+    await userService.createUser({id: 0, name: 'Jake Peralta', email: 'jacob.peralta@nypd.gov'});
   }
 
   override render() {
