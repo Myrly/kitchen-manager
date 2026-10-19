@@ -79,15 +79,7 @@ class PathService {
     const store = await this.getStore();
     return store.get<string>(DB_PATH_KEY);
   }
-
-  // private async validatePath(path: string): Promise<boolean> {
-  //   try {
-  //     const { exists } = await import('@tauri-apps/plugin-fs');
-  //     return await exists(path);
-  //   } catch {
-  //     return false;
-  //   }
-  // }
+  
 }
 
 export const pathService = new PathService();
