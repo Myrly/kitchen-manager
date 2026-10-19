@@ -23,10 +23,10 @@ export class TitlebarComponent extends BaseComponent {
   override render() {
     return html`
       <div class="h-8 w-full bg-lime-900 rounded-2xl">
-        <div data-tauri-drag-region class="w-full h-full flex justify-end items-center px-4 text-amber-50">
+        <div data-tauri-drag-region class="w-full h-full flex justify-end items-center text-amber-50">
           ${TITLE_BAR_ICONS.map(icon => {
             return html`
-              <button id="${icon.id}" title="${icon.title}" class="h-full px-3 ${icon.title==='close' ? 'hover:bg-red-600/90' : 'hover:bg-black/30'}">
+              <button id="${icon.id}" title="${icon.title}" class="h-full px-3 ${icon.title==='close' ? 'hover:bg-red-600/90 rounded-tr-2xl' : 'hover:bg-black/30'}">
                 <i con="${icon.icon}" class="h-4"></i>
               </button>
             `;

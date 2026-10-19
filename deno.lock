@@ -5,9 +5,11 @@
     "npm:@tailwindcss/vite@^4.3.3": "4.3.3_vite@8.3.4",
     "npm:@tauri-apps/api@2": "2.12.1",
     "npm:@tauri-apps/cli@2": "2.12.1",
+    "npm:@tauri-apps/plugin-dialog@^2.8.3": "2.8.3",
     "npm:@tauri-apps/plugin-fs@2.7": "2.7.0",
     "npm:@tauri-apps/plugin-opener@2": "2.7.0",
     "npm:@tauri-apps/plugin-sql@2.5": "2.5.0",
+    "npm:@tauri-apps/plugin-store@^2.5.0": "2.5.0",
     "npm:lit@^3.3.3": "3.3.3",
     "npm:lucide@^1.57.0": "1.57.0",
     "npm:tailwindcss@^4.3.3": "4.3.3",
@@ -310,6 +312,12 @@
       ],
       "bin": true
     },
+    "@tauri-apps/plugin-dialog@2.8.3": {
+      "integrity": "sha512-Hd/yBfk2R5v2MFrz/0VArSXeh8xKLLXGunqSiTtcHKn1zNZwaKujuA0VSwUvNfwC4hDoF1PveS+gBDNe3nHspw==",
+      "dependencies": [
+        "@tauri-apps/api"
+      ]
+    },
     "@tauri-apps/plugin-fs@2.7.0": {
       "integrity": "sha512-8RQbPkuYuLZ2r/IRkmmEoBMbtNA01dknnVSh+tw27/CHvaZkJdk9yfPez3XPaT3pJ81SRqukiGdKJVqDokyDgQ==",
       "dependencies": [
@@ -324,6 +332,12 @@
     },
     "@tauri-apps/plugin-sql@2.5.0": {
       "integrity": "sha512-wHzfXAgMbn3G1xWQWM1LlWLJkBEfO2CkAWvu+VYigRBXBocPXZqvGEkYWSM1RrZSSc4iJYAWXkFZrgTyu8zBkw==",
+      "dependencies": [
+        "@tauri-apps/api"
+      ]
+    },
+    "@tauri-apps/plugin-store@2.5.0": {
+      "integrity": "sha512-+ykjiQwMJCSk/U2enHA8peKBWgDKgrP7JfZnGwQpqzwA0nVtKTc0LCyxWr2whOrcQoQqtUdr9NVdDZpfKpT1Xw==",
       "dependencies": [
         "@tauri-apps/api"
       ]
@@ -626,9 +640,11 @@
         "npm:@tailwindcss/vite@^4.3.3",
         "npm:@tauri-apps/api@2",
         "npm:@tauri-apps/cli@2",
+        "npm:@tauri-apps/plugin-dialog@^2.8.3",
         "npm:@tauri-apps/plugin-fs@2.7",
         "npm:@tauri-apps/plugin-opener@2",
         "npm:@tauri-apps/plugin-sql@2.5",
+        "npm:@tauri-apps/plugin-store@^2.5.0",
         "npm:lit@^3.3.3",
         "npm:lucide@^1.57.0",
         "npm:tailwindcss@^4.3.3",
