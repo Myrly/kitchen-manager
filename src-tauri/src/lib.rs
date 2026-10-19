@@ -1,6 +1,53 @@
 #[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust!", name)
+fn device_id() -> String {
+    #[cfg(target_os = "macos")]
+    let id = {
+        // IOPlatformUUID survives renames, OS reinstalls, everything.
+        std::process::Command::new("ioreg")
+            .args(["-rd1", "-c", "IOPlatformExpertDevice"])
+            .output()
+            .ok()
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .and_then(|s| {
+                s.lines()
+                    .find(|l| l.contains("IOPlatformUUID"))
+                    .and_then(|l| l.split('"').nth(3).map(|s| s.to_string()))
+            })
+    };
+
+    #[cfg(target_os = "linux")]
+    let id = std::fs::read_to_string("/etc/machine-id")
+        .ok()
+        .map(|s| s.trim().to_string());
+
+    #[cfg(target_os = "windows")]
+    let id = {
+        std::process::Command::new("reg")
+            .args([
+                "query",
+                r"HKLM\SOFTWARE\Microsoft\Cryptography",
+                "/v",
+                "MachineGuid",
+            ])
+            .output()
+            .ok()
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .and_then(|s| {
+                s.split_whitespace()
+                    .find(|t| t.contains('-') && t.len() > 20)
+                    .map(|s| s.to_string())
+            })
+    };
+
+    id.unwrap_or_else(|| {
+        // Fallback: hostname (still unique in practice for two chefs)
+        std::process::Command::new("hostname")
+            .output()
+            .ok()
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .map(|s| s.trim().to_string())
+            .unwrap_or_else(|| "unknown-device".to_string())
+    })
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -11,7 +58,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_sql::Builder::default().build())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![greet])
+        .invoke_handler(tauri::generate_handler![device_id])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

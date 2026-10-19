@@ -1,20 +1,18 @@
 import Database from "@tauri-apps/plugin-sql";
 import { pathService } from "./path.service";
 import { runMigrations } from "./migrations";
+import { getDeviceId } from "../device.service";
 
-type LockHolder = 'chef-a' | 'chef-b';
 
 class DBService {
   private db: Database | null = null;
-  private readonly holder: LockHolder;
+  private holder: string | null = null;
   private _initialized = false;
-
-  constructor(holder: LockHolder) {
-    this.holder = holder;
-  }
 
   async init(): Promise<void> {
     if (this._initialized) return;
+
+    this.holder = await getDeviceId();
 
     const dbPath = await pathService.resolveDbPath();
     this.db = await Database.load(`sqlite:${dbPath}`);
@@ -33,16 +31,7 @@ class DBService {
       this.db = null;
       this._initialized = false;
     }
-
-    const dbPath = await pathService.changeDbLocation();
-    this.db = await Database.load(`sqlite:${dbPath}`);
-
-    await this.db.execute('PRAGMA journal_mode=WAL');
-    await this.db.execute('PRAGMA busy_timeout=5000');
-    await this.db.execute('PRAGMA synchronous=FULL');
-
-    await runMigrations();
-    this._initialized = true;
+    await this.init();
   }
 
   private get dbOrThrow(): Database {
@@ -104,4 +93,4 @@ class DBService {
 
 }
 
-export const db = new DBService('chef-a');
+export const db = new DBService();
