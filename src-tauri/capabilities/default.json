@@ -18,6 +18,13 @@
     "sql:allow-execute",
     "sql:allow-select",
     "sql:allow-close",
-    "fs:default"
+    "fs:default",
+    "fs:allow-exists",
+    "store:default",
+    "store:allow-save",
+    "store:allow-load",
+    "store:allow-get",
+    "store:allow-set",
+    "dialog:default"
   ]
 }
