@@ -20,6 +20,7 @@ class DBService {
     await this.db.execute('PRAGMA journal_mode=WAL');
     await this.db.execute('PRAGMA busy_timeout=5000');
     await this.db.execute('PRAGMA synchronous=FULL');
+    await this.db.execute('PRAGMA foreign_keys = ON;')
 
     await runMigrations();
     this._initialized = true;
@@ -89,6 +90,12 @@ class DBService {
 
   private async releaseLock() {
     await this.dbOrThrow.execute('DELETE FROM _lock WHERE id = 1 AND holder = $1', [this.holder]);
+  }
+
+  async prepareForCopy() {
+    const db = this.dbOrThrow;
+    await db.execute('PRAGMA wal_checkpoint(TRUNCATE)');
+    await db.close();
   }
 
 }
