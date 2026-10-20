@@ -1,0 +1,164 @@
+import { html } from 'lit';
+import { customElement, property, state } from 'lit/decorators.js';
+import { BaseComponent } from '../../core/base.component'
+import { FIELD_SCHEMAS, type FieldConfig } from '../../types/field-schemas';
+
+export type ModalMode = 'create' | 'edit';
+
+@customElement('entity-modal')
+export class EntityModalComponent extends BaseComponent {
+  /** which schema to render */
+  @property({ type: String }) type = '';
+  /** display schema for the modal title */
+  @property({ type: String }) title = '';
+  /** 'edit' when a record is present */
+  @property({ type: String }) mode: ModalMode = 'create';
+  /** the record being edited (edit mode) */
+  @property({ type: Object }) record: Record<string, unknown> | null = null;
+  /** open/close */
+  @property({ type: Boolean }) open = false;
+
+  @state() private values: Record<string, unknown> = {};
+  @state() private optionCache: Record<string, { value: string | number; label: string }[]> = {};
+
+  private get fields(): FieldConfig[] {
+    return (FIELD_SCHEMAS[this.type] ?? []).filter(f => !f.hideInForm);
+  }
+
+  // Prefill / reset when opened or record changes
+  override updated(changed: Map<string, unknown>) {
+    if (changed.has('open') && this.open) {
+      this.values = this.record ? { ...this.record } : {};
+      this.loadOptions();
+    }
+  }
+
+  private async loadOptions() {
+    for (const f of this.fields) {
+      if (f.kind === 'select' && f.options && !this.optionCache[f.key]) {
+        this.optionCache[f.key] = await Promise.resolve(f.options());
+        this.requestUpdate();
+      }
+    }
+  }
+
+  private set(key: string, value: unknown) {
+    this.values = { ...this.values, [key]: value };
+  }
+
+  private close() {
+    this.open = false;
+    this.dispatchEvent(new CustomEvent('modal-close', { bubbles: true, composed: true }));
+  }
+
+  private save() {
+    // basic required validation
+    for (const f of this.fields) {
+      if (f.required && !this.values[f.key]) {
+        console.warn(`"${f.label}" is required`);
+        return;
+      }
+    }
+    this.dispatchEvent(new CustomEvent('modal-save', {
+      bubbles: true, composed: true,
+      detail: { mode: this.mode, values: this.values, record: this.record },
+    }));
+    this.close();
+  }
+
+  override render() {
+    if (!this.open) return html``;
+
+    return html`
+      <div class="fixed inset-0 z-50 flex items-center justify-center">
+        <div class="absolute inset-0 bg-black/40" @click=${() => this.close()}></div>
+
+        <div class="relative bg-white rounded-2xl shadow-xl w-full max-w-md mx-4 p-6">
+          <h3 class="text-lg font-semibold mb-4">
+            ${this.mode === 'edit' ? 'Edit' : 'New'} ${this.title !== '' ? this.title : this.type.replace(/_/g, ' ')}
+          </h3>
+
+          <div class="space-y-4">
+            ${this.fields.map(f => this.renderField(f))}
+          </div>
+
+          <div class="flex justify-end gap-2 mt-6">
+            <button @click=${() => this.close()}
+                    class="px-4 py-2 text-sm rounded-lg text-gray-600 hover:bg-gray-100 cursor-pointer">
+              Cancel
+            </button>
+            <button @click=${() => this.save()}
+              class="px-4 py-2 text-sm rounded-lg bg-slate-900 text-white hover:bg-slate-700 cursor-pointer">
+              ${this.mode === 'edit' ? 'Save' : 'Create'}
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  private renderField(f: FieldConfig) {
+    const val = this.values[f.key] ?? '';
+    const base = 'w-full px-3 py-2 text-sm rounded-lg border border-gray-200 focus:outline-none focus:ring-2 focus:ring-slate-900/20';
+
+    switch (f.kind) {
+      case 'icon':
+        return html`
+        <span class="text-sm text-gray-600">
+                ${f.label} —
+                <a class="underline cursor-pointer" target="_blank"
+                    href="https://lucide.dev/icons/">liste des icônes</a>
+              </span>
+        <label class="block">
+          <input type="text" .value=${String(val)}
+                  @input=${(e: Event) => this.set(f.key, (e.target as HTMLInputElement).value)}
+                  class="${base} mt-1" />
+        </label>`;
+
+      case 'color':
+        return html`
+          <label class="block">
+            <span class="text-sm text-gray-600">${f.label}</span>
+            <input type="color"
+                   .value=${typeof val === 'string' && val ? val : '#000000'}
+                   @input=${(e: Event) => this.set(f.key, (e.target as HTMLInputElement).value)}
+                   class="mt-1 h-10 w-16 rounded cursor-pointer border border-gray-200" />
+          </label>`;
+
+      case 'select': {
+        const opts = this.optionCache[f.key] ?? [];
+        return html`
+          <label class="block">
+            <span class="text-sm text-gray-600">${f.label}</span>
+            <select .value=${String(val)}
+                    @change=${(e: Event) => this.set(f.key, (e.target as HTMLSelectElement).value)}
+                    class="${base} mt-1">
+              <option value="">—</option>
+              ${opts.map(o => html`
+                <option value=${String(o.value)} ?selected=${String(o.value) === String(val)}>
+                  ${o.label}
+                </option>`)}
+            </select>
+          </label>`;
+      }
+
+      case 'number':
+        return html`
+          <label class="block">
+            <span class="text-sm text-gray-600">${f.label}</span>
+            <input type="number" .value=${String(val)}
+                   @input=${(e: Event) => this.set(f.key, Number((e.target as HTMLInputElement).value))}
+                   class="${base} mt-1" />
+          </label>`;
+
+      default: // text
+        return html`
+          <label class="block">
+            <span class="text-sm text-gray-600">${f.label}</span>
+            <input type="text" .value=${String(val)}
+                   @input=${(e: Event) => this.set(f.key, (e.target as HTMLInputElement).value)}
+                   class="${base} mt-1" />
+          </label>`;
+    }
+  }
+}
