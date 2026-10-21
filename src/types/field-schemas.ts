@@ -1,0 +1,118 @@
+export interface Option {
+  value: string | number;
+  label: string;
+}
+
+export type FieldKind =
+  | 'text'
+  | 'number'
+  | 'color'
+  | 'select'
+  | 'boolean'
+  | 'date'
+  | 'icon' // lucide icon name (symbol)
+  | 'price';
+
+export interface FieldConfig {
+  key: string;
+  label: string;
+  kind: FieldKind;
+  options?: () => Promise<Option[]>;
+  hideInTable?: boolean;
+  hideInForm?: boolean;
+  required?: boolean;
+  /** number fields: decimal places for display */
+  decimals?: number;
+}
+
+const containerSizeOptions = async (): Promise<Option[]> => [
+  { value: '1/1', label: '1/1' },
+  { value: '1/2', label: '1/2' },
+  { value: '1/3', label: '1/3' },
+];
+
+// Lazy option sources so this file doesn't hard-import every service.
+const opts = <T extends { id: number; name: string }>(
+  fetcher: () => Promise<T[]>,
+) => () => fetcher().then(rows => rows.map(r => ({ value: r.id, label: r.name })));
+
+export const FIELD_SCHEMAS: Record<string, FieldConfig[]> = {
+  // ─── CATALOGUE ───────────────────────────────────────────────
+  meal_type: [
+    { key: 'name',  label: 'Nom',          kind: 'text', required: true },
+    { key: 'color', label: 'Couleur',      kind: 'color' },
+  ],
+
+  meal: [
+    { key: 'name',            label: 'Nom',            kind: 'text', required: true },
+    { key: 'meal_type_id',    label: 'Type de repas',  kind: 'select', required: true,
+      options: opts(() => import('../services/config/meal-type.service').then(m => m.mealTypeService.list())) },
+    { key: 'delivery_height', label: 'Hauteur de livraison', kind: 'number', required: true },
+  ],
+
+  allergen: [
+    { key: 'name',                   label: 'Nom',                 kind: 'text', required: true },
+    { key: 'symbol',                 label: 'Symbole',             kind: 'icon' },
+    { key: 'color',                  label: 'Couleur',             kind: 'color' },
+    { key: 'is_alternative_offered', label: 'Alternative proposée', kind: 'boolean' },
+  ],
+
+  serving: [
+    { key: 'name',          label: 'Nom',               kind: 'text', required: true },
+    { key: 'current_price', label: 'Prix actuel (CHF)', kind: 'price' },
+  ],
+
+  // serving_price is history/append-only → no CRUD table; skip schema.
+
+  weight_group: [
+    { key: 'name',       label: 'Nom',       kind: 'text', required: true },
+    { key: 'multiplier', label: 'Multiplicateur', kind: 'number', decimals: 3 },
+  ],
+
+  site_chain: [
+    { key: 'name',                 label: 'Nom',                  kind: 'text', required: true },
+    { key: 'color',                label: 'Couleur',              kind: 'color' },
+    { key: 'corresponding_fridge', label: 'Frigo correspondant',  kind: 'text' },
+  ],
+
+  site: [
+    { key: 'group',    label: 'Groupe',    kind: 'text' },
+    { key: 'delivery', label: 'Livraison', kind: 'text' },
+    { key: 'place',    label: 'Lieu',      kind: 'text' },
+
+    { key: 'chain_id', label: 'Liaison', kind: 'select', required: true, hideInTable: true,
+      options: opts(() => import('../services/config/site.service').then(m => m.siteService.listChains())) },
+    { key: 'weight_group_id', label: 'Groupe de poids', kind: 'select', required: true, hideInTable: true,
+      options: opts(() => import('../services/config/site.service').then(m => m.siteService.listWeightGroups())) },
+
+    { key: 'chain_name',        label: 'Chaîne',         kind: 'text', hideInForm: true },
+    { key: 'weight_group_name', label: 'Groupe de poids', kind: 'text', hideInForm: true },
+
+    { key: 'max_size', label: 'Taille max', kind: 'select', required: true,
+      options: async (): Promise<Option[]> => [
+        { value: '1/1', label: 'GN 1/1' },
+        { value: '1/2', label: 'GN 1/2' },
+        { value: '1/3', label: 'GN 1/3' },
+      ] },
+  ],
+
+
+  container: [
+    { key: 'name',     label: 'Nom',      kind: 'text', required: true },
+    { key: 'size',     label: 'Format',   kind: 'select', required: true, options: containerSizeOptions },
+    { key: 'height',   label: 'Hauteur',  kind: 'number', required: true },
+    { key: 'capacity', label: 'Capacité', kind: 'number' },
+    { key: 'formula',  label: 'Formule',  kind: 'number' },
+  ],
+
+  // meal_container is a join table → part of the meal editor, not its own table.
+
+  // ─── ROTATION (suggestion config) ────────────────────────────
+  // rotation: [
+  //   { key: 'meal_id',     label: 'Repas',     kind: 'select', required: true,
+  //     options: opts(() => import('../services/meal.service').then(m => m.mealService.list())) },
+  //   { key: 'anchor_date', label: 'Date de référence', kind: 'text' }, // date input, see note
+  //   { key: 'frequency',   label: 'Fréquence (jours)', kind: 'number', required: true },
+  //   { key: 'active',      label: 'Actif',     kind: 'boolean' },
+  // ],
+};

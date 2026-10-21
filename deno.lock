@@ -7,7 +7,7 @@
     "npm:@tauri-apps/cli@2": "2.12.1",
     "npm:@tauri-apps/plugin-dialog@^2.8.3": "2.8.3",
     "npm:@tauri-apps/plugin-fs@2.7": "2.7.0",
-    "npm:@tauri-apps/plugin-opener@2": "2.7.0",
+    "npm:@tauri-apps/plugin-opener@^2.7.2": "2.7.2",
     "npm:@tauri-apps/plugin-sql@2.5": "2.5.0",
     "npm:@tauri-apps/plugin-store@^2.5.0": "2.5.0",
     "npm:lit@^3.3.3": "3.3.3",
@@ -324,8 +324,8 @@
         "@tauri-apps/api"
       ]
     },
-    "@tauri-apps/plugin-opener@2.7.0": {
-      "integrity": "sha512-mBorYfVKh9Lt7s4ZFtKbMUTxBw+Y/sVmSlKCtkkoBgMTC/DIbt/kaPm67L/2djAUqDI1wbixy5OHHVmipjuGMw==",
+    "@tauri-apps/plugin-opener@2.7.2": {
+      "integrity": "sha512-LyybP1VSzTMQiaFYcsbAse47KpivlyXdLZMQzGLEnkgQacGESnpjAfFoQ6h5sqWgAdZDH9szYjPzHMpv0Sz+TQ==",
       "dependencies": [
         "@tauri-apps/api"
       ]
@@ -642,7 +642,7 @@
         "npm:@tauri-apps/cli@2",
         "npm:@tauri-apps/plugin-dialog@^2.8.3",
         "npm:@tauri-apps/plugin-fs@2.7",
-        "npm:@tauri-apps/plugin-opener@2",
+        "npm:@tauri-apps/plugin-opener@^2.7.2",
         "npm:@tauri-apps/plugin-sql@2.5",
         "npm:@tauri-apps/plugin-store@^2.5.0",
         "npm:lit@^3.3.3",

@@ -1,22 +1,11 @@
-import { createIcons, Minus, Squircle, X, PanelLeftClose, PanelLeftOpen, House, Cog, FolderKanban, ScrollText, ChartPie } from 'lucide';
+import { createIcons, icons } from 'lucide';
 
 let observer: MutationObserver | null = null;
 
 export function renderIcons() {
   createIcons({
     nameAttr: 'con',
-    icons: {
-      Minus,
-      Squircle,
-      X,
-      PanelLeftClose,
-      PanelLeftOpen,
-      House,
-      Cog,
-      FolderKanban,
-      ScrollText,
-      ChartPie
-    },
+    icons: icons,
   });
 }
 
