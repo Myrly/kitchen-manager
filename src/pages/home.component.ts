@@ -2,7 +2,6 @@ import { html } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { BaseComponent } from "../core/base.component";
 
-import "../ui/stat-card.component";
 import "../ui/core/loader.component"
 
 interface Stat {

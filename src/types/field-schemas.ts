@@ -11,7 +11,8 @@ export type FieldKind =
   | 'boolean'
   | 'date'
   | 'icon' // lucide icon name (symbol)
-  | 'price';
+  | 'price'
+  | 'multiselect';
 
 export interface FieldConfig {
   key: string;
@@ -48,6 +49,7 @@ export const FIELD_SCHEMAS: Record<string, FieldConfig[]> = {
     { key: 'meal_type_id',    label: 'Type de repas',  kind: 'select', required: true,
       options: opts(() => import('../services/config/meal-type.service').then(m => m.mealTypeService.list())) },
     { key: 'delivery_height', label: 'Hauteur de livraison', kind: 'number', required: true },
+    { key: 'family',          label: 'Famille (rotation)', kind: 'text' },
   ],
 
   allergen: [
@@ -60,6 +62,16 @@ export const FIELD_SCHEMAS: Record<string, FieldConfig[]> = {
   serving: [
     { key: 'name',          label: 'Nom',               kind: 'text', required: true },
     { key: 'current_price', label: 'Prix actuel (CHF)', kind: 'price' },
+    { key: 'valid_days',    label: 'Jours de service',  kind: 'multiselect', required: true,
+      options: async (): Promise<Option[]> => [
+        { value: '1', label: 'Lun' },
+        { value: '2', label: 'Mar' },
+        { value: '3', label: 'Mer' },
+        { value: '4', label: 'Jeu' },
+        { value: '5', label: 'Ven' },
+        { value: '6', label: 'Sam' },
+        { value: '7', label: 'Dim' },
+      ] },
   ],
 
   // serving_price is history/append-only → no CRUD table; skip schema.
@@ -107,12 +119,16 @@ export const FIELD_SCHEMAS: Record<string, FieldConfig[]> = {
 
   // meal_container is a join table → part of the meal editor, not its own table.
 
-  // ─── ROTATION (suggestion config) ────────────────────────────
-  // rotation: [
-  //   { key: 'meal_id',     label: 'Repas',     kind: 'select', required: true,
-  //     options: opts(() => import('../services/meal.service').then(m => m.mealService.list())) },
-  //   { key: 'anchor_date', label: 'Date de référence', kind: 'text' }, // date input, see note
-  //   { key: 'frequency',   label: 'Fréquence (jours)', kind: 'number', required: true },
-  //   { key: 'active',      label: 'Actif',     kind: 'boolean' },
-  // ],
+  meal_create: [
+    { key: 'name', label: 'Nom', kind: 'text', required: true },
+    { key: 'mealTypeId', label: 'Type de repas', kind: 'select', required: true,
+      options: opts(() => import('../services/config/meal-type.service').then(m => m.mealTypeService.list())) },
+    { key: 'deliveryHeight', label: 'Hauteur (cm)', kind: 'number', required: true },
+    { key: 'quantity', label: 'Quantité par personne — pour cette fois uniquement', kind: 'number' },
+    { key: 'unit', label: 'Unité', kind: 'select', required: true,
+      options: async (): Promise<Option[]> => [
+        { value: 'weight', label: 'Poids (g)' },
+        { value: 'count',  label: 'Pièces' },
+      ] },
+  ],
 };

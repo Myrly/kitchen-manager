@@ -35,8 +35,8 @@ export class EntityModalComponent extends BaseComponent {
 
   private async loadOptions() {
     for (const f of this.fields) {
-      if (f.kind === 'select' && f.options && !this.optionCache[f.key]) {
-        this.optionCache[f.key] = await Promise.resolve(f.options());
+      if ((f.kind === 'select' || f.kind === 'multiselect') && f.options && !this.optionCache[f.key]) {
+        this.optionCache[f.key] = await f.options();
         this.requestUpdate();
       }
     }
@@ -149,6 +149,35 @@ export class EntityModalComponent extends BaseComponent {
                   ${o.label}
                 </option>`)}
             </select>
+          </label>`;
+      }
+
+      case 'multiselect': {
+        const opts = this.optionCache[f.key] ?? [];
+        // tolerate array (fresh) OR CSV string (prefill from DB)
+        const selected = new Set(
+          Array.isArray(val) ? val
+          : typeof val === 'string' && val ? val.split(',')
+          : []
+        );
+        return html`
+          <label class="block">
+            <span class="text-sm text-gray-600">${f.label}</span>
+            <div class="mt-1 flex flex-wrap gap-2">
+              ${opts.map(o => html`
+                <label class="flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-lg border cursor-pointer
+                              ${selected.has(String(o.value))
+                                ? 'border-slate-900 bg-slate-900 text-white'
+                                : 'border-gray-200 text-gray-700 hover:bg-gray-50'}">
+                  <input type="checkbox" class="sr-only" .checked=${selected.has(String(o.value))}
+                         @change=${() => {
+                           const next = new Set(selected);
+                           next.has(String(o.value)) ? next.delete(String(o.value)) : next.add(String(o.value));
+                           this.set(f.key, [...next]);
+                         }} />
+                  ${o.label}
+                </label>`)}
+            </div>
           </label>`;
       }
 

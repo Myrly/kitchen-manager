@@ -10,6 +10,7 @@ const SCHEMA = [
      id          INTEGER PRIMARY KEY AUTOINCREMENT,
      name        TEXT NOT NULL,
      color       TEXT,
+     position    INTEGER,
      archived_at TEXT
    );`,
 
@@ -18,6 +19,7 @@ const SCHEMA = [
      name           TEXT NOT NULL,
      meal_type_id   INTEGER NOT NULL REFERENCES meal_type(id),
      delivery_height INTEGER NOT NULL,
+     family         TEXT,
      archived_at    TEXT
    );`,
 
@@ -33,6 +35,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS serving (
      id          INTEGER PRIMARY KEY AUTOINCREMENT,
      name        TEXT NOT NULL,
+     valid_days  TEXT NOT NULL DEFAULT '1,2,3,4,5',
      archived_at TEXT
    );`,
 
@@ -91,9 +94,12 @@ const SCHEMA = [
 
   // ─── DAILY ───────────────────────────────────────────────────
   `CREATE TABLE IF NOT EXISTS menu (
-     id   INTEGER PRIMARY KEY AUTOINCREMENT,
-     date TEXT NOT NULL UNIQUE
-   );`,
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    date         TEXT NOT NULL,
+    serving_id   INTEGER NOT NULL REFERENCES serving(id),
+    closure_type TEXT CHECK (closure_type IN ('holiday','vacation','closure')),
+    UNIQUE (date, serving_id)
+  );`,
 
   `CREATE TABLE IF NOT EXISTS menu_serving (
      id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -109,15 +115,19 @@ const SCHEMA = [
      amount_of_people INTEGER NOT NULL
    );`,
 
-  `CREATE TABLE IF NOT EXISTS menu_meal (
-     id                INTEGER PRIMARY KEY AUTOINCREMENT,
-     menu_id           INTEGER NOT NULL REFERENCES menu(id),
-     meal_id           INTEGER NOT NULL REFERENCES meal(id),
-     notes             TEXT,
-     quantity_per_person REAL NOT NULL,
-     unit_type           TEXT NOT NULL DEFAULT 'weight'
-      CHECK (unit_type IN ('weight','count'))
-   );`,
+   `CREATE TABLE IF NOT EXISTS menu_meal (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    menu_id           INTEGER NOT NULL REFERENCES menu(id),
+    meal_id           INTEGER NOT NULL REFERENCES meal(id),
+    notes             TEXT,
+    quantity_per_person REAL NOT NULL,
+    unit_type         TEXT NOT NULL DEFAULT 'weight' CHECK (unit_type IN ('weight','count')),
+    status            TEXT NOT NULL DEFAULT 'todo' CHECK (status IN ('todo','doing','done')),
+    taste_rating      TEXT CHECK (taste_rating IN ('bad','ok','good','excellent')),
+    comeback_level    TEXT CHECK (comeback_level IN ('none','little','some','lot')),
+    prep_difficulty   TEXT CHECK (prep_difficulty IN ('easy','normal','hard')),
+    feedback_note     TEXT
+  );`,
 
   `CREATE TABLE IF NOT EXISTS menu_meal_allergen (
      menu_meal_id INTEGER NOT NULL REFERENCES menu_meal(id),
@@ -153,14 +163,26 @@ const SCHEMA = [
   // ─── ROTATION ──────────────────────────────────────────────
   `CREATE TABLE IF NOT EXISTS rotation (
      id          INTEGER PRIMARY KEY AUTOINCREMENT,
-     meal_id     INTEGER NOT NULL REFERENCES meal(id),
+     name        TEXT NOT NULL,
      anchor_date TEXT NOT NULL,
+     family      TEXT,
      frequency   INTEGER NOT NULL,
      active      INTEGER NOT NULL DEFAULT 1,
      archived_at TEXT
    );`,
 
+  `CREATE TABLE IF NOT EXISTS rotation_meal (
+     rotation_id INTEGER NOT NULL REFERENCES rotation(id),
+     meal_id     INTEGER NOT NULL REFERENCES meal(id),
+     PRIMARY KEY (rotation_id, meal_id)
+   );`,
+
   // --- INFRASTRUCTURE ----------------------------------------
+
+  `CREATE TABLE IF NOT EXISTS app_setting (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );`,
 
   `CREATE TABLE IF NOT EXISTS _lock (
     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -172,8 +194,9 @@ const SCHEMA = [
   // "active only" is the dominant filter on every catalogue query.
   `CREATE INDEX IF NOT EXISTS idx_meal_active     ON meal(archived_at);`,
   `CREATE INDEX IF NOT EXISTS idx_site_active     ON site(archived_at);`,
-  `CREATE INDEX IF NOT EXISTS idx_rotation_active ON rotation(active, meal_id);`,
-  // Range scans for the suggestion query and the menu calendar.
+  `CREATE INDEX IF NOT EXISTS idx_rotation_active ON rotation(active);`,
+  `CREATE INDEX IF NOT EXISTS idx_rotation_meal   ON rotation_meal(meal_id);`,
+  `CREATE INDEX IF NOT EXISTS idx_meal_family ON meal(family);`,
   `CREATE INDEX IF NOT EXISTS idx_menu_date       ON menu(date);`,
   `CREATE INDEX IF NOT EXISTS idx_price_serving   ON serving_price(serving_id, valid_from);`,
 ];
