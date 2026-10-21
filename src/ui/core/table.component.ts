@@ -7,6 +7,7 @@ import './modal.component'
 @customElement('entity-table')
 export class EntityTableComponent extends BaseComponent {
   @property({ type: String }) type = '';
+  @property({ type: String }) title = '';
 
   // Functions are OPTIONAL — missing one hides its control.
   @property({ type: Object, attribute: false }) list?: () => Promise<Record<string, unknown>[]>;
@@ -97,6 +98,7 @@ export class EntityTableComponent extends BaseComponent {
 
       <entity-modal
         type=${this.type}
+        title=${this.title}
         mode=${this.editing ? 'edit' : 'create'}
         .record=${this.editing}
         .open=${this.modalOpen}
@@ -142,6 +144,17 @@ export class EntityTableComponent extends BaseComponent {
           ${v ? html`<span class="inline-block w-6 h-6 rounded-full border border-gray-200" style="background:${String(v)}"></span>` : '—'}
         </td>`;
     }
+    if (f.kind === 'price') {
+      return html`<td class="px-6 py-4 text-sm text-gray-900 tabular-nums">
+        ${v == null ? '—' : `${Number(v).toFixed(2)} CHF`}
+      </td>`;
+    }
+    if (f.kind === 'boolean') {
+        return html`<td class="px-6 py-4">
+          ${v ? html`<span class="text-green-600 text-sm">Oui</span>`
+              : html`<span class="text-red-600 text-sm">Non</span>`}
+        </td>`;
+      }
     return html`<td class="px-6 py-4 text-sm text-gray-900">${v == null ? '—' : String(v)}</td>`;
   }
 }

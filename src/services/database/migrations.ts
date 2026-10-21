@@ -5,9 +5,6 @@ import { db } from './db.service';
 //   decimal        → REAL  (fine for weights/quantities; see money note below)
 //   bool           → INTEGER 0/1
 const SCHEMA = [
-  // Enforced per-connection, not persistent. Must be re-run on every load().
-  `PRAGMA foreign_keys = ON;`,
-
   // ─── CATALOGUE ───────────────────────────────────────────────
   `CREATE TABLE IF NOT EXISTS meal_type (
      id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -36,7 +33,6 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS serving (
      id          INTEGER PRIMARY KEY AUTOINCREMENT,
      name        TEXT NOT NULL,
-     color       TEXT,
      archived_at TEXT
    );`,
 
@@ -64,14 +60,15 @@ const SCHEMA = [
      archived_at         TEXT
    );`,
 
-  `CREATE TABLE IF NOT EXISTS site (
-     id             INTEGER PRIMARY KEY AUTOINCREMENT,
-     "group"        TEXT,
-     delivery       TEXT,
-     place          TEXT,
-     chain_id       INTEGER NOT NULL REFERENCES site_chain(id),
+   `CREATE TABLE IF NOT EXISTS site (
+     id              INTEGER PRIMARY KEY AUTOINCREMENT,
+     "group"         TEXT,
+     delivery        TEXT,
+     place           TEXT,
+     chain_id        INTEGER NOT NULL REFERENCES site_chain(id),
      weight_group_id INTEGER NOT NULL REFERENCES weight_group(id),
-     archived_at    TEXT
+     max_size        TEXT NOT NULL DEFAULT '1/1' CHECK (max_size IN ('1/1','1/2','1/3')),
+     archived_at     TEXT
    );`,
 
   `CREATE TABLE IF NOT EXISTS container (
@@ -83,13 +80,6 @@ const SCHEMA = [
      formula   REAL,
      picture   TEXT,
      archived_at TEXT
-   );`,
-
-  `CREATE TABLE IF NOT EXISTS site_max_container (
-     site_id      INTEGER NOT NULL REFERENCES site(id),
-     container_id INTEGER NOT NULL REFERENCES container(id),
-     max_weight   REAL NOT NULL,
-     PRIMARY KEY (site_id, container_id)
    );`,
 
   `CREATE TABLE IF NOT EXISTS meal_container (
@@ -124,7 +114,9 @@ const SCHEMA = [
      menu_id           INTEGER NOT NULL REFERENCES menu(id),
      meal_id           INTEGER NOT NULL REFERENCES meal(id),
      notes             TEXT,
-     weight_per_person REAL NOT NULL
+     quantity_per_person REAL NOT NULL,
+     unit_type           TEXT NOT NULL DEFAULT 'weight'
+      CHECK (unit_type IN ('weight','count'))
    );`,
 
   `CREATE TABLE IF NOT EXISTS menu_meal_allergen (
@@ -142,18 +134,20 @@ const SCHEMA = [
      created_at TEXT
    );`,
 
-  `CREATE TABLE IF NOT EXISTS production_sheet_line (
-     id                      INTEGER PRIMARY KEY AUTOINCREMENT,
-     production_sheet_id     INTEGER NOT NULL REFERENCES production_sheet(id),
-     menu_meal_id            INTEGER NOT NULL REFERENCES menu_meal(id),
-     container_id            INTEGER NOT NULL REFERENCES container(id),
-     weight_per_person       REAL NOT NULL,
-     weight_multiplier       REAL NOT NULL,
-     unit_weight             REAL NOT NULL,
-     amount_of_people        INTEGER NOT NULL,
-     total_weight            REAL NOT NULL,
+   `CREATE TABLE IF NOT EXISTS production_sheet_line (
+     id                       INTEGER PRIMARY KEY AUTOINCREMENT,
+     production_sheet_id      INTEGER NOT NULL REFERENCES production_sheet(id),
+     menu_meal_id             INTEGER NOT NULL REFERENCES menu_meal(id),
+     container_id             INTEGER NOT NULL REFERENCES container(id),
+     quantity_per_person      REAL NOT NULL,
+     unit_type                TEXT NOT NULL DEFAULT 'weight'
+      CHECK (unit_type IN ('weight','count')),
+     weight_multiplier        REAL NOT NULL,
+     unit_weight              REAL NOT NULL,
+     amount_of_people         INTEGER NOT NULL,
+     total_weight             REAL NOT NULL,
      max_weight_per_container REAL NOT NULL,
-     container_count         REAL NOT NULL
+     container_count          REAL NOT NULL
    );`,
 
   // ─── ROTATION ──────────────────────────────────────────────
@@ -166,7 +160,15 @@ const SCHEMA = [
      archived_at TEXT
    );`,
 
-  // ─── INDEXES ─────────────────────────────────────────────────
+  // --- INFRASTRUCTURE ----------------------------------------
+
+  `CREATE TABLE IF NOT EXISTS _lock (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    holder TEXT NOT NULL,
+    acquired_at TEXT NOT NULL
+  );`,
+
+  // ─── INDEXES ───────────────────────────────────────────────
   // "active only" is the dominant filter on every catalogue query.
   `CREATE INDEX IF NOT EXISTS idx_meal_active     ON meal(archived_at);`,
   `CREATE INDEX IF NOT EXISTS idx_site_active     ON site(archived_at);`,
@@ -179,6 +181,11 @@ const SCHEMA = [
 
 export async function runMigrations() {
   for (const sql of SCHEMA) {
-    await db.execute(sql);
+    try {
+      await db.execute(sql);
+    } catch (e) {
+      console.error('Migration failed on: ', sql, '\nWith error: ', e);
+      throw e;
+    }
   }
 }

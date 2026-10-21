@@ -75,7 +75,7 @@ export class EntityModalComponent extends BaseComponent {
 
         <div class="relative bg-white rounded-2xl shadow-xl w-full max-w-md mx-4 p-6">
           <h3 class="text-lg font-semibold mb-4">
-            ${this.mode === 'edit' ? 'Edit' : 'New'} ${this.title !== '' ? this.title : this.type.replace(/_/g, ' ')}
+          ${this.mode === 'edit' ? 'Modifier un/e' : 'Nouveau/velle'} ${this.title !== '' ? this.title : this.type.replace(/_/g, ' ')}
           </h3>
 
           <div class="space-y-4">
@@ -102,6 +102,16 @@ export class EntityModalComponent extends BaseComponent {
     const base = 'w-full px-3 py-2 text-sm rounded-lg border border-gray-200 focus:outline-none focus:ring-2 focus:ring-slate-900/20';
 
     switch (f.kind) {
+      case 'price':
+        return html`
+          <label class="block">
+            <span class="text-sm text-gray-600">${f.label}</span>
+            <input type="number" step="0.05" .value=${String(val)}
+                   @input=${(e: Event) => this.set(f.key, Number((e.target as HTMLInputElement).value))}
+                   class="${base} mt-1" />
+            <span class="text-xs text-gray-400 mt-1">Modifier crée une nouvelle plage de prix (historique conservé).</span>
+          </label>`;
+
       case 'icon':
         return html`
         <span class="text-sm text-gray-600">
@@ -149,6 +159,15 @@ export class EntityModalComponent extends BaseComponent {
             <input type="number" .value=${String(val)}
                    @input=${(e: Event) => this.set(f.key, Number((e.target as HTMLInputElement).value))}
                    class="${base} mt-1" />
+          </label>`;
+
+      case 'boolean':
+        return html`
+          <label class="flex items-center justify-between">
+            <span class="text-sm text-gray-600">${f.label}</span>
+            <ui-toggle .checked=${Boolean(val)}
+                        @change=${(e: CustomEvent) => this.set(f.key, e.detail.checked)}>
+            </ui-toggle>
           </label>`;
 
       default: // text

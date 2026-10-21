@@ -3,7 +3,6 @@ import { db } from "../database/db.service";
 export interface Serving {
   id: number;
   name: string;
-  color: string | null;
   archived_at: string | null;
 }
 
@@ -16,17 +15,56 @@ export interface ServingPrice {
 }
 
 class ServingService {
-  async list(): Promise<Serving[]> {
-    return db.select<Serving>(
+  async list(): Promise<(Serving & { current_price: number | null })[]> {
+    const rows = await db.select<Serving>(
       `SELECT * FROM serving WHERE archived_at IS NULL ORDER BY name`,
     );
+    return Promise.all(rows.map(async r => ({
+      ...r,
+      current_price: await this.currentPrice(r.id),
+    })));
   }
 
-  async create(name: string, color?: string): Promise<number> {
+  async create(name: string, price?: number): Promise<number> {
     return db.withLock(async () => {
-      await db.execute(`INSERT INTO serving (name, color) VALUES ($1, $2)`, [name, color ?? null]);
+      await db.execute(`INSERT INTO serving (name) VALUES ($1)`, [name]);
       const row = await db.selectOne<{ id: number }>(`SELECT last_insert_rowid() AS id`);
-      return row!.id;
+      const id = row!.id;
+
+      // initial price range (valid_to NULL = active)
+      if (price != null && !Number.isNaN(price)) {
+        await db.execute(
+          `INSERT INTO serving_price (serving_id, price, valid_from) VALUES ($1, $2, $3)`,
+          [id, price, new Date().toISOString().slice(0, 10)],
+        );
+      }
+      return id;
+    });
+  }
+
+  async update(id: number, patch: { name?: string; price?: number }): Promise<void> {
+    await db.withLock(async () => {
+      if (patch.name !== null) {
+        await db.execute(
+          `UPDATE serving SET name = COALESCE($1, name) WHERE id = $2`,
+          [patch.name ?? null, id],
+        );
+      }
+
+      if (patch.price != null && !Number.isNaN(patch.price)) {
+        const current = await this.currentPrice(id);
+        if (current !== patch.price) {
+          const today = new Date().toISOString().slice(0, 10);
+          await db.execute(
+            `UPDATE serving_price SET valid_to = $1 WHERE serving_id = $2 AND valid_to IS NULL`,
+            [today, id],
+          );
+          await db.execute(
+            `INSERT INTO serving_price (serving_id, price, valid_from) VALUES ($1, $2, $3)`,
+            [id, patch.price, today],
+          );
+        }
+      }
     });
   }
 

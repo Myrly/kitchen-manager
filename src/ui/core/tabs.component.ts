@@ -3,7 +3,6 @@ import { BaseComponent } from "../../core/base.component";
 import { property, customElement, state } from "lit/decorators.js";
 
 export interface Tab {
-  id: number;
   title: string;
   content: TemplateResult;
 }
@@ -12,16 +11,14 @@ export interface Tab {
 export class TabsComponents extends BaseComponent {
   @property({ type: Array, attribute: false }) tabs: Tab[] = [];
 
-  @state() private activeId: number = 0;
+  @state() private activeIndex: number = 0;
 
-  private select(id: number) {
-    this.activeId = id;
-    console.log('test');
-    this.render();
+  private select(index: number) {
+    this.activeIndex = index;
   }
 
   private get activeTab(): Tab | undefined {
-    return this.tabs.find(t => t.id === this.activeId);
+    return this.tabs.find((_, i) => i === this.activeIndex);
   }
 
   override render() {
@@ -29,11 +26,11 @@ export class TabsComponents extends BaseComponent {
     return html`
       <div class="flex flex-col gap-2">
         <div class="flex gap-1 w-full text-nowrap">
-          ${this.tabs.map(tab => html`
+          ${this.tabs.map((tab, index) => html`
             <button
-              @click=${() => this.select(tab.id)}
+              @click=${() => this.select(index)}
               class="px-4 py-2 text-sm font-medium rounded-lg transition-colors hover:cursor-pointer hover:bg-lime-50 hover:text-lime-800
-                      ${this.activeId === tab.id
+                      ${this.activeIndex === index
                         ? 'bg-lime-100 text-lime-900 border border-gray-200 '
                         : 'bg-white text-gray-700 border border-gray-200'}">
               ${tab.title}

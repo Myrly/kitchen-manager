@@ -41,6 +41,27 @@ class ContainerService {
     });
   }
 
+  async update(
+    id: number,
+    patch: Partial<Pick<Container, 'name' | 'size' | 'height' | 'capacity' | 'formula' | 'picture'>>,
+  ): Promise<void> {
+    await db.withLock(() =>
+      db.execute(
+        `UPDATE container
+         SET name      = COALESCE($1, name),
+             size      = COALESCE($2, size),
+             height    = COALESCE($3, height),
+             capacity  = COALESCE($4, capacity),
+             formula   = COALESCE($5, formula),
+             picture   = COALESCE($6, picture)
+         WHERE id = $7`,
+        [patch.name ?? null, patch.size ?? null, patch.height ?? null,
+         patch.capacity ?? null, patch.formula ?? null, patch.picture ?? null, id],
+      ),
+    );
+  }
+
+
   async archive(id: number): Promise<void> {
     await db.withLock(() =>
       db.execute(`UPDATE container SET archived_at = datetime('now') WHERE id = $1`, [id]),
