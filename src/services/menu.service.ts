@@ -1,44 +1,183 @@
-import { SuggestedMeal } from "../types/menu/suggested-meal";
-import { db } from "./database/db.service";
+import { db } from './database/db.service';
+
+export interface MenuCard {
+  id: number;
+  date: string;
+  serving_id: number;
+  closure_type: string | null;
+  status: 'todo' | 'doing' | 'done';   // derived
+  meals: MenuMealRow[];
+}
+
+export interface MenuMealRow {
+  id: number;
+  meal_id: number;
+  meal_name: string;
+  type_color: string | null;
+  quantity_per_person: number;
+  unit_type: string;
+  status: string;
+  taste_rating: string | null;
+  comeback_level: string | null;
+  prep_difficulty: string | null;
+  feedback_note: string | null;
+  allergens: string | null;
+}
 
 class MenuService {
-  async suggestForDay(date: string): Promise<SuggestedMeal[]> {
-    return db.select<SuggestedMeal>(
-      `SELECT $1 AS day, m.id AS meal_id, m.name, mt.name AS type
-       FROM rotation r
-       JOIN meal m        ON m.id = r.meal_id AND m.archived_at IS NULL
-       JOIN meal_type mt  ON mt.id = m.meal_type_id
-       WHERE r.active = 1
-         AND r.anchor_date <= $1
-         AND (julianday($1) - julianday(r.anchor_date)) % r.frequency = 0
-       ORDER BY mt.name`,
-      [date]
+  /** The menu for one (date, serving), or null. */
+  async getMenu(date: string, servingId: number): Promise<MenuCard | null> {
+    const menu = await db.selectOne<{ id: number; closure_type: string | null }>(
+      `SELECT id, closure_type FROM menu WHERE date = $1 AND serving_id = $2`,
+      [date, servingId],
+    );
+    if (!menu) return null;
+
+    const meals = await db.select<MenuMealRow>(
+      `SELECT mm.id, mm.meal_id, mm.quantity_per_person, mm.unit_type, mm.status,
+              mm.taste_rating, mm.comeback_level, mm.prep_difficulty, mm.feedback_note,
+              m.name AS meal_name, mt.color AS type_color,
+              (SELECT json_group_array(json_object('name', a.name, 'color', a.color))
+                 FROM menu_meal_allergen mma
+                 JOIN allergen a ON a.id = mma.allergen_id
+                WHERE mma.menu_meal_id = mm.id) AS allergens
+       FROM menu_meal mm
+       JOIN meal m            ON m.id = mm.meal_id
+       LEFT JOIN meal_type mt ON mt.id = m.meal_type_id
+       WHERE mm.menu_id = $1
+       ORDER BY mt.position IS NULL, mt.position, m.name`,
+      [menu.id],
+    ) ?? [];
+
+    return {
+      id: menu.id, date, serving_id: servingId,
+      closure_type: menu.closure_type,
+      meals,
+      status: this.rollup(meals),
+    };
+  }
+
+  private rollup(meals: MenuMealRow[]): 'todo' | 'doing' | 'done' {
+    if (meals.length === 0) return 'todo';
+    if (meals.every(m => m.status === 'done')) return 'done';
+    if (meals.some(m => m.status !== 'todo')) return 'doing';
+    return 'todo';
+  }
+
+  /** Create the menu row for (date, serving) if absent. Returns menu id. */
+  async ensureMenu(date: string, servingId: number): Promise<number> {
+    if (!servingId) throw new Error('Aucun service sélectionné.');
+    const existing = await db.selectOne<{ id: number }>(
+      `SELECT id FROM menu WHERE date = $1 AND serving_id = $2`, [date, servingId]);
+    if (existing) return existing.id;
+    return db.withLock(async () => {
+      const row = await db.executeReturning<{ id: number }>(
+        `INSERT INTO menu (date, serving_id) VALUES ($1, $2) RETURNING id`,
+        [date, servingId],
+      );
+      return row!.id;
+    });
+  }
+
+  async addMeal(menuId: number, mealId: number, quantity: number, unitType: 'weight' | 'count'): Promise<void> {
+      await db.withLock(async () => {
+        // ONE insert. The previous version also ran a plain INSERT before this one,
+        // which is why the meal appeared twice.
+        const row = await db.executeReturning<{ id: number }>(
+          `INSERT INTO menu_meal (menu_id, meal_id, quantity_per_person, unit_type)
+           VALUES ($1, $2, $3, $4) RETURNING id`,
+          [menuId, mealId, quantity, unitType],
+        );
+        const newId = row?.id;
+        if (!newId) throw new Error('menu_meal: insert failed');
+
+        // Inherit allergens from this meal's most recent occurrence (by menu date).
+        // Split in two steps: positional params inside INSERT…SELECT are the fragile
+        // part, and this is debuggable. mm.id <> $2 skips the row we just created.
+        const source = await db.selectOne<{ menu_meal_id: number }>(
+          `SELECT mm.id AS menu_meal_id
+             FROM menu_meal mm
+             JOIN menu mn ON mn.id = mm.menu_id
+            WHERE mm.meal_id = $1 AND mm.id <> $2
+            ORDER BY mn.date DESC, mm.id DESC
+            LIMIT 1`,
+          [mealId, newId],
+        );
+        if (!source) return;
+
+        const allergens = await db.select<{ allergen_id: number }>(
+          `SELECT allergen_id FROM menu_meal_allergen WHERE menu_meal_id = $1`,
+          [source.menu_meal_id],
+        );
+        for (const a of allergens) {
+          await db.execute(
+            `INSERT OR IGNORE INTO menu_meal_allergen (menu_meal_id, allergen_id) VALUES ($1, $2)`,
+            [newId, a.allergen_id],
+          );
+        }
+      });
+    }
+
+  async updateQuantity(menuMealId: number, quantity: number, unit?: 'weight' | 'count'): Promise<void> {
+    await db.withLock(() =>
+      db.execute(
+        `UPDATE menu_meal SET quantity_per_person = $1, unit_type = COALESCE($2, unit_type) WHERE id = $3`,
+        [quantity, unit ?? null, menuMealId]));
+  }
+
+  async setMealStatus(menuMealId: number, status: string): Promise<void> {
+    await db.withLock(() =>
+      db.execute(`UPDATE menu_meal SET status = $1 WHERE id = $2`, [status, menuMealId]));
+  }
+
+  /** Only allowed when the meal is done — guard in UI too. */
+  async setFeedback(menuMealId: number, f: {
+    taste_rating?: string; comeback_level?: string; prep_difficulty?: string; feedback_note?: string;
+  }): Promise<void> {
+    await db.withLock(() =>
+      db.execute(
+        `UPDATE menu_meal SET
+           taste_rating = COALESCE($1, taste_rating),
+           comeback_level = COALESCE($2, comeback_level),
+           prep_difficulty = COALESCE($3, prep_difficulty),
+           feedback_note = COALESCE($4, feedback_note)
+         WHERE id = $5`,
+        [f.taste_rating ?? null, f.comeback_level ?? null,
+         f.prep_difficulty ?? null, f.feedback_note ?? null, menuMealId],
+      ),
     );
   }
 
-  async suggestForRange(start: string, end: string): Promise<SuggestedMeal[]> {
-    const days = this.dateRange(start, end).filter(this.isWeekday);
-    if (days.length === 0) return [];
-
-    const results = await Promise.all(days.map(d => this.suggestForDay(d)));
-    return results.flat();
+  async setClosure(date: string, servingId: number, closureType: string | null): Promise<void> {
+    if (!servingId) throw new Error('Aucun service sélectionné.');
+    await db.withLock(() =>
+      db.execute(
+        `INSERT INTO menu (date, serving_id, closure_type)
+         VALUES ($1, $2, $3)
+         ON CONFLICT(date, serving_id)
+         DO UPDATE SET closure_type = excluded.closure_type`,
+        [date, servingId, closureType],
+      ),
+    );
   }
 
-  private dateRange(start: string, end: string): string[] {
-    const out: string[] = [];
-    const cur = new Date(start + 'T00:00:00Z');
-    const stop = new Date(end + 'T00:00:00Z');
-    while (cur <= stop) {
-      out.push(cur.toISOString().slice(0, 10));
-      cur.setUTCDate(cur.getUTCDate() + 1);
-    }
-    return out;
+  async allergensFor(menuMealId: number): Promise<number[]> {
+    const rows = await db.select<{ allergen_id: number }>(
+      `SELECT allergen_id FROM menu_meal_allergen WHERE menu_meal_id = $1`, [menuMealId]);
+    return rows.map(r => r.allergen_id);
   }
 
-  private isWeekday = (iso: string): boolean => {
-    const dow = new Date(iso + 'T00:00:00Z').getUTCDay();
-    return dow !== 0 && dow !== 6; // drop Sat/Sun
-  };
+  /** Replace the allergen set for one menu_meal (history lives on this row). */
+  async setAllergens(menuMealId: number, allergenIds: number[]): Promise<void> {
+    await db.withLock(async () => {
+      await db.execute(`DELETE FROM menu_meal_allergen WHERE menu_meal_id = $1`, [menuMealId]);
+      for (const a of allergenIds) {
+        await db.execute(
+          `INSERT OR IGNORE INTO menu_meal_allergen (menu_meal_id, allergen_id) VALUES ($1, $2)`,
+          [menuMealId, a],
+        );
+      }
+    });
+  }
 }
-
 export const menuService = new MenuService();

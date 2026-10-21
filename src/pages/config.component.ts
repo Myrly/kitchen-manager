@@ -27,6 +27,7 @@ export class ConfigComponent extends BaseComponent {
           .list=${() => mealTypeService.list()}
           .create=${(v: Record<string, unknown>) => mealTypeService.create(String(v.name), v.color ? String(v.color) : undefined)}
           .edit=${(id: number, v: Record<string, unknown>) => mealTypeService.update(id, { name: String(v.name), color: v.color ? String(v.color) : undefined })}
+          .move=${(id: number, dir: -1 | 1) => mealTypeService.move(id, dir)}
           .archive=${(id: number) => mealTypeService.archive(id)}>
         </entity-table>`,
     },
@@ -99,10 +100,12 @@ export class ConfigComponent extends BaseComponent {
             .create=${(v: Record<string, unknown>) => servingService.create(
               String(v.name),
               v.current_price != null && String(v.current_price) !== '' ? Number(v.current_price) : undefined,
+              (v.valid_days as string[]) ?? undefined,
             )}
             .edit=${(id: number, v: Record<string, unknown>) => servingService.update(id, {
               name: String(v.name),
               price: v.current_price != null && String(v.current_price) !== '' ? Number(v.current_price) : undefined,
+              valid_days: (v.valid_days as string[]) ?? undefined,
             })}
           .archive=${(id: number) => servingService.archive(id)}>
         </entity-table>`,

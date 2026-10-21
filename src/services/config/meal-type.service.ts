@@ -10,7 +10,10 @@ export interface MealType {
 class MealTypeService {
   async list(): Promise<MealType[]> {
     return db.select<MealType>(
-      `SELECT * FROM meal_type WHERE archived_at IS NULL ORDER BY name`,
+      `SELECT id, name, color, position
+          FROM meal_type
+        WHERE archived_at IS NULL
+        ORDER BY position IS NULL, position, name`,
     );
   }
 
@@ -36,6 +39,29 @@ class MealTypeService {
         [patch.name ?? null, patch.color ?? null, id],
       ),
     );
+  }
+
+  async move(id: number, dir: -1 | 1): Promise<void> {
+    await db.withLock(async () => {
+      // First reorder on a fresh table: rank the current order, then swap.
+      const rows = await db.select<{ id: number }>(
+        `SELECT id FROM meal_type WHERE archived_at IS NULL
+          ORDER BY position IS NULL, position, name`,
+      );
+      if (rows.length < 2) return;
+
+      await db.execute(`UPDATE meal_type SET position = NULL WHERE 1 = 0`); // no-op, keeps types honest
+      for (let i = 0; i < rows.length; i++) {
+        await db.execute(`UPDATE meal_type SET position = $1 WHERE id = $2`, [i, rows[i].id]);
+      }
+
+      const idx = rows.findIndex(r => r.id === id);
+      const swap = idx + dir;
+      if (idx < 0 || swap < 0 || swap >= rows.length) return;
+
+      await db.execute(`UPDATE meal_type SET position = $1 WHERE id = $2`, [swap, id]);
+      await db.execute(`UPDATE meal_type SET position = $1 WHERE id = $2`, [idx, rows[swap].id]);
+    });
   }
 
   async archive(id: number): Promise<void> {

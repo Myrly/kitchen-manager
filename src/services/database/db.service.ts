@@ -57,6 +57,11 @@ class DBService {
     return;
   }
 
+  async executeReturning<T>(sql: string, params: unknown[] = []): Promise<T | null> {
+    const rows = await this.dbOrThrow.select<T[]>(sql, params);
+    return rows[0] ?? null;
+  }
+
   async withLock<T>(fn: () => Promise<T>): Promise<T> {
     if (!(await this.acquireLock())) {
       throw new Error('Another user is currently editing. Try again later.');

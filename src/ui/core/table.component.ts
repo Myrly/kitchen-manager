@@ -2,6 +2,7 @@ import { html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { BaseComponent } from '../../core/base.component';
 import { FIELD_SCHEMAS, type FieldConfig } from '../../types/field-schemas';
+import { DAY_LABEL } from '../../types/enums';
 import './modal.component'
 
 @customElement('entity-table')
@@ -14,6 +15,7 @@ export class EntityTableComponent extends BaseComponent {
   @property({ type: Object, attribute: false }) create?: (v: Record<string, unknown>) => Promise<void>;
   @property({ type: Object, attribute: false }) edit?: (id: number, v: Record<string, unknown>) => Promise<void>;
   @property({ type: Object, attribute: false }) archive?: (id: number) => Promise<void>;
+  @property({ type: Object, attribute: false }) move?: (id: number, dir: -1 | 1) => Promise<void>;
 
   @state() private rows: Record<string, unknown>[] = [];
   @state() private loading = true;
@@ -52,6 +54,10 @@ export class EntityTableComponent extends BaseComponent {
   private openCreate() { this.editing = null; this.modalOpen = true; }
   private openEdit(row: Record<string, unknown>) { this.editing = row; this.modalOpen = true; }
 
+  private async onMove(id: number, dir: -1 | 1) {
+    if (this.move) { await this.move(id, dir); await this.refresh(); }
+  }
+
   private async onSave(e: CustomEvent) {
     const { mode, values, record } = e.detail;
     if (mode === 'edit' && this.edit && record) {
@@ -75,7 +81,7 @@ export class EntityTableComponent extends BaseComponent {
               <tr>
                 ${this.fields.map(f => html`
                   <th class="text-left px-6 py-3 text-xs font-medium text-gray-500 uppercase">${f.label}</th>`)}
-                ${(this.edit || this.archive) ? html`<th class="w-24"></th>` : nothing}
+                ${(this.edit || this.archive || this.move) ? html`<th class="w-24"></th>` : nothing}
               </tr>
             </thead>
             <tbody class="divide-y divide-gray-100">
@@ -115,6 +121,13 @@ export class EntityTableComponent extends BaseComponent {
         ${(this.edit || this.archive) ? html`
           <td class="px-6 py-4">
             <div class="flex gap-2 justify-end">
+              ${this.move ? html`
+                <button @click=${() => this.onMove(row['id'] as number, -1)} class="text-gray-400 hover:text-gray-700 cursor-pointer" title="Monter">
+                  <i con="chevron-up"></i>
+                </button>
+                <button @click=${() => this.onMove(row['id'] as number, 1)} class="text-gray-400 hover:text-gray-700 cursor-pointer" title="Descendre">
+                  <i con="chevron-down"></i>
+                </button>` : nothing}
               ${this.edit ? html`
                 <button @click=${() => this.openEdit(row)} class="text-gray-400 hover:text-gray-700 cursor-pointer" title="Edit">
                   <i con="square-pen"></i>
@@ -150,11 +163,22 @@ export class EntityTableComponent extends BaseComponent {
       </td>`;
     }
     if (f.kind === 'boolean') {
-        return html`<td class="px-6 py-4">
-          ${v ? html`<span class="text-green-600 text-sm">Oui</span>`
-              : html`<span class="text-red-600 text-sm">Non</span>`}
-        </td>`;
-      }
+      return html`<td class="px-6 py-4">
+        ${v ? html`<span class="text-green-600 text-sm">Oui</span>`
+            : html`<span class="text-red-600 text-sm">Non</span>`}
+      </td>`;
+    }
+    if (f.kind === 'multiselect') {
+      const raw = Array.isArray(v) ? v : String(v ?? '').split(',').filter(Boolean);
+      return html`<td class="px-6 py-4">
+        <div class="flex gap-1 flex-wrap">
+          ${raw.map(d => html`
+            <span class="text-xs px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">
+              ${DAY_LABEL[Number(d)] ?? d}
+            </span>`)}
+        </div>
+      </td>`;
+    }
     return html`<td class="px-6 py-4 text-sm text-gray-900">${v == null ? '—' : String(v)}</td>`;
   }
 }

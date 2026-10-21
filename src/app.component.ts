@@ -5,6 +5,8 @@ import { BaseComponent } from "./core/base.component";
 import './core/router.component';
 import './pages/home.component';
 import './pages/config.component';
+import './pages/menus/menus.component'
+import './pages/meals/meals.component'
 import './nav/nav.component';
 import './ui/core/titlebar.component';
 import { renderIcons } from "./core/icons";
