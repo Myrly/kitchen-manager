@@ -1,17 +1,17 @@
 import { html } from "lit";
 import { state, customElement } from "lit/decorators.js";
-import { BaseComponent } from "../../core/base.component";
-import { Tab } from '../../ui/core/tabs.component';
-import { allergenService } from "../../services/config/allergen.service";
-import { mealTypeService } from "../../services/config/meal-type.service";
+import { BaseComponent } from "../core/base.component";
+import { Tab } from '../ui/core/tabs.component';
+import { allergenService } from "../services/config/allergen.service";
+import { mealTypeService } from "../services/config/meal-type.service";
 
-import '../../ui/core/loader.component'
-import '../../ui/core/tabs.component'
-import '../../ui/core/table.component'
-import '../../ui/core/toggle.component'
-import { siteService } from "../../services/config/site.service";
-import { servingService } from "../../services/config/serving.service";
-import { containerService } from "../../services/config/container.service";
+import '../ui/core/loader.component'
+import '../ui/core/tabs.component'
+import '../ui/core/table.component'
+import '../ui/core/toggle.component'
+import { siteService } from "../services/config/site.service";
+import { servingService } from "../services/config/serving.service";
+import { containerService } from "../services/config/container.service";
 
 @customElement('page-config')
 export class ConfigComponent extends BaseComponent {
