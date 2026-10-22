@@ -21,8 +21,14 @@ export function weekDates(monday: Date): string[] {
   return Array.from({ length: 7 }, (_, i) => {
     const d = new Date(monday);
     d.setDate(d.getDate() + i);
-    return d.toISOString().slice(0, 10);
+    return localDate(d);          // NOT toISOString(): that shifts to UTC
   });
+}
+
+/** Local calendar date as YYYY-MM-DD. The app's dates are calendar dates, not instants. */
+export function localDate(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
 /** School week = civil week shifted so that `schoolWeek1` civil week = school week 1. */
@@ -33,13 +39,9 @@ export function schoolWeek(civilWeek: number, schoolWeek1: number): number {
 
 /** Monday of the given ISO (civil) week of a given year. */
 export function mondayOfIsoWeek(year: number, week: number): Date {
-  // Jan 4 is always in ISO week 1; back up to that week's Monday.
-  const jan4 = new Date(Date.UTC(year, 0, 4));
-  const dow = jan4.getUTCDay() || 7; // ISO: Mon=1..Sun=7
-  const week1Monday = new Date(jan4);
-  week1Monday.setUTCDate(jan4.getUTCDate() - (dow - 1));
-  const monday = new Date(week1Monday);
-  monday.setUTCDate(week1Monday.getUTCDate() + (week - 1) * 7);
+  const jan4 = new Date(year, 0, 4);                       // always in ISO week 1
+  const dow = jan4.getDay() || 7;                          // Mon=1..Sun=7
+  const monday = new Date(year, 0, 4 - (dow - 1) + (week - 1) * 7);
   monday.setHours(0, 0, 0, 0);
   return monday;
 }

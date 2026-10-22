@@ -46,7 +46,8 @@ export class MenuCardComponent extends BaseComponent {
   private fmtDate(iso: string): string {
     const d = new Date(iso + 'T00:00:00Z');
     const s = new Intl.DateTimeFormat('fr-FR', {
-      weekday: 'short', day: 'numeric', month: 'short', year: 'numeric'
+      weekday: 'short', day: 'numeric', month: 'short', year: 'numeric',
+      timeZone: 'UTC',
     }).format(d);
     return s.charAt(0).toUpperCase() + s.slice(1);
   }
