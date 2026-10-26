@@ -142,7 +142,9 @@ const SCHEMA = [
      PRIMARY KEY (menu_meal_id, allergen_id)
    );`,
 
-   `CREATE TABLE IF NOT EXISTS allergen_count (
+   // Headcount of people carrying an allergen, per site, per day.
+  // Feeds the alternative sheets; the standard sheet always keeps EVERYONE.
+  `CREATE TABLE IF NOT EXISTS allergen_count (
       id               INTEGER PRIMARY KEY AUTOINCREMENT,
       menu_id          INTEGER NOT NULL REFERENCES menu(id),
       site_id          INTEGER NOT NULL REFERENCES site(id),
@@ -151,42 +153,42 @@ const SCHEMA = [
       UNIQUE (menu_id, site_id, allergen_id)
     );`,
 
-   // ─── PRODUCTION ──────────────────────────────────────────────
-  // A sheet = one meal, or ONE PART of a meal (Teriyaki → "Sauce" + "Poulet"),
-  // or the allergen alternative of a meal (allergen_id NOT NULL).
-  // Sites live on the lines, never on the sheet.
-  `CREATE TABLE IF NOT EXISTS production_sheet (
-    id                       INTEGER PRIMARY KEY AUTOINCREMENT,
-    menu_id                  INTEGER NOT NULL REFERENCES menu(id),
-    menu_meal_id             INTEGER NOT NULL REFERENCES menu_meal(id),
-    allergen_id              INTEGER REFERENCES allergen(id),
-    name                     TEXT NOT NULL,
-    fraction                 REAL NOT NULL DEFAULT 1,
-    ignore_weight            INTEGER NOT NULL DEFAULT 0,
-    container_id             INTEGER NOT NULL REFERENCES container(id),
-    max_weight_per_container REAL NOT NULL DEFAULT 0,
-    status                   TEXT CHECK (status IN ('todo','doing','done')),
-    created_at               TEXT NOT NULL DEFAULT (datetime('now'))
-  );`,
+    // ─── PRODUCTION ──────────────────────────────────────────────
+    // A sheet = one meal, or ONE PART of a meal (Teriyaki → "Sauce" + "Poulet"),
+    // or the allergen alternative of a meal (allergen_id NOT NULL).
+    // Sites live on the lines, never on the sheet.
+    `CREATE TABLE IF NOT EXISTS production_sheet (
+        id                       INTEGER PRIMARY KEY AUTOINCREMENT,
+        menu_id                  INTEGER NOT NULL REFERENCES menu(id),
+        menu_meal_id             INTEGER NOT NULL REFERENCES menu_meal(id),
+        allergen_id              INTEGER REFERENCES allergen(id),
+        name                     TEXT NOT NULL,
+        fraction                 REAL NOT NULL DEFAULT 1,
+        ignore_weight            INTEGER NOT NULL DEFAULT 0,
+        container_id             INTEGER NOT NULL REFERENCES container(id),
+        max_weight_per_container REAL NOT NULL DEFAULT 0,
+        status                   TEXT CHECK (status IN ('todo','doing','done')),
+        created_at               TEXT NOT NULL DEFAULT (datetime('now'))
+      );`,
 
-  // Stored snapshot, so a printed sheet never changes after the fact.
-  `CREATE TABLE IF NOT EXISTS production_sheet_line (
-    id                       INTEGER PRIMARY KEY AUTOINCREMENT,
-    production_sheet_id      INTEGER NOT NULL REFERENCES production_sheet(id) ON DELETE CASCADE,
-    site_id                  INTEGER NOT NULL REFERENCES site(id),
-    chain_id                 INTEGER NOT NULL REFERENCES site_chain(id),
-    quantity_per_person      REAL NOT NULL,
-    weight_multiplier        REAL NOT NULL DEFAULT 1,
-    unit_type                TEXT NOT NULL DEFAULT 'weight'
-                              CHECK (unit_type IN ('weight','count')),
-    amount_of_people         INTEGER NOT NULL,
-    total_amount             REAL NOT NULL,
-    max_weight_per_container REAL NOT NULL,
-    container_count          INTEGER NOT NULL,
-    amount_per_container     REAL NOT NULL,
-    amount_spread            TEXT NOT NULL,
-    UNIQUE (production_sheet_id, site_id)
-  );`,
+    // Stored snapshot, so a printed sheet never changes after the fact.
+    `CREATE TABLE IF NOT EXISTS production_sheet_line (
+        id                       INTEGER PRIMARY KEY AUTOINCREMENT,
+        production_sheet_id      INTEGER NOT NULL REFERENCES production_sheet(id) ON DELETE CASCADE,
+        site_id                  INTEGER NOT NULL REFERENCES site(id),
+        chain_id                 INTEGER NOT NULL REFERENCES site_chain(id),
+        quantity_per_person      REAL NOT NULL,
+        weight_multiplier        REAL NOT NULL DEFAULT 1,
+        unit_type                TEXT NOT NULL DEFAULT 'weight'
+                                CHECK (unit_type IN ('weight','count')),
+        amount_of_people         INTEGER NOT NULL,
+        total_amount             REAL NOT NULL,
+        max_weight_per_container REAL NOT NULL,
+        container_count          INTEGER NOT NULL,
+        amount_per_container     REAL NOT NULL,
+        amount_spread            TEXT NOT NULL,
+        UNIQUE (production_sheet_id, site_id)
+      );`,
 
   // ─── ROTATION ──────────────────────────────────────────────
   `CREATE TABLE IF NOT EXISTS rotation (
