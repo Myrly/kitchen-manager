@@ -92,6 +92,13 @@ const SCHEMA = [
      PRIMARY KEY (meal_id, container_id)
    );`,
 
+   `CREATE TABLE IF NOT EXISTS meal_weight_group_override (
+      meal_id         INTEGER NOT NULL REFERENCES meal(id),
+      weight_group_id INTEGER NOT NULL REFERENCES weight_group(id),
+      multiplier      REAL NOT NULL,
+      PRIMARY KEY (meal_id, weight_group_id)
+    );`,
+
   // ─── DAILY ───────────────────────────────────────────────────
   `CREATE TABLE IF NOT EXISTS menu (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -135,30 +142,51 @@ const SCHEMA = [
      PRIMARY KEY (menu_meal_id, allergen_id)
    );`,
 
-  // ─── PRODUCTION ──────────────────────────────────────────────
-  `CREATE TABLE IF NOT EXISTS production_sheet (
-     id         INTEGER PRIMARY KEY AUTOINCREMENT,
-     menu_id    INTEGER NOT NULL REFERENCES menu(id),
-     site_id    INTEGER NOT NULL REFERENCES site(id),
-     name       TEXT NOT NULL,
-     created_at TEXT
-   );`,
+   `CREATE TABLE IF NOT EXISTS allergen_count (
+      id               INTEGER PRIMARY KEY AUTOINCREMENT,
+      menu_id          INTEGER NOT NULL REFERENCES menu(id),
+      site_id          INTEGER NOT NULL REFERENCES site(id),
+      allergen_id      INTEGER NOT NULL REFERENCES allergen(id),
+      amount_of_people INTEGER NOT NULL DEFAULT 0,
+      UNIQUE (menu_id, site_id, allergen_id)
+    );`,
 
-   `CREATE TABLE IF NOT EXISTS production_sheet_line (
-     id                       INTEGER PRIMARY KEY AUTOINCREMENT,
-     production_sheet_id      INTEGER NOT NULL REFERENCES production_sheet(id),
-     menu_meal_id             INTEGER NOT NULL REFERENCES menu_meal(id),
-     container_id             INTEGER NOT NULL REFERENCES container(id),
-     quantity_per_person      REAL NOT NULL,
-     unit_type                TEXT NOT NULL DEFAULT 'weight'
-      CHECK (unit_type IN ('weight','count')),
-     weight_multiplier        REAL NOT NULL,
-     unit_weight              REAL NOT NULL,
-     amount_of_people         INTEGER NOT NULL,
-     total_weight             REAL NOT NULL,
-     max_weight_per_container REAL NOT NULL,
-     container_count          REAL NOT NULL
-   );`,
+   // ─── PRODUCTION ──────────────────────────────────────────────
+  // A sheet = one meal, or ONE PART of a meal (Teriyaki → "Sauce" + "Poulet"),
+  // or the allergen alternative of a meal (allergen_id NOT NULL).
+  // Sites live on the lines, never on the sheet.
+  `CREATE TABLE IF NOT EXISTS production_sheet (
+    id                       INTEGER PRIMARY KEY AUTOINCREMENT,
+    menu_id                  INTEGER NOT NULL REFERENCES menu(id),
+    menu_meal_id             INTEGER NOT NULL REFERENCES menu_meal(id),
+    allergen_id              INTEGER REFERENCES allergen(id),
+    name                     TEXT NOT NULL,
+    fraction                 REAL NOT NULL DEFAULT 1,
+    ignore_weight            INTEGER NOT NULL DEFAULT 0,
+    container_id             INTEGER NOT NULL REFERENCES container(id),
+    max_weight_per_container REAL NOT NULL DEFAULT 0,
+    status                   TEXT CHECK (status IN ('todo','doing','done')),
+    created_at               TEXT NOT NULL DEFAULT (datetime('now'))
+  );`,
+
+  // Stored snapshot, so a printed sheet never changes after the fact.
+  `CREATE TABLE IF NOT EXISTS production_sheet_line (
+    id                       INTEGER PRIMARY KEY AUTOINCREMENT,
+    production_sheet_id      INTEGER NOT NULL REFERENCES production_sheet(id) ON DELETE CASCADE,
+    site_id                  INTEGER NOT NULL REFERENCES site(id),
+    chain_id                 INTEGER NOT NULL REFERENCES site_chain(id),
+    quantity_per_person      REAL NOT NULL,
+    weight_multiplier        REAL NOT NULL DEFAULT 1,
+    unit_type                TEXT NOT NULL DEFAULT 'weight'
+                              CHECK (unit_type IN ('weight','count')),
+    amount_of_people         INTEGER NOT NULL,
+    total_amount             REAL NOT NULL,
+    max_weight_per_container REAL NOT NULL,
+    container_count          INTEGER NOT NULL,
+    amount_per_container     REAL NOT NULL,
+    amount_spread            TEXT NOT NULL,
+    UNIQUE (production_sheet_id, site_id)
+  );`,
 
   // ─── ROTATION ──────────────────────────────────────────────
   `CREATE TABLE IF NOT EXISTS rotation (
@@ -199,8 +227,32 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS idx_meal_family ON meal(family);`,
   `CREATE INDEX IF NOT EXISTS idx_menu_date       ON menu(date);`,
   `CREATE INDEX IF NOT EXISTS idx_price_serving   ON serving_price(serving_id, valid_from);`,
+  `CREATE INDEX IF NOT EXISTS idx_sheet_menu      ON production_sheet(menu_id);`,
+  `CREATE INDEX IF NOT EXISTS idx_sheet_menu_meal ON production_sheet(menu_meal_id);`,
+  `CREATE INDEX IF NOT EXISTS idx_sheet_line      ON production_sheet_line(production_sheet_id);`,
+  `CREATE INDEX IF NOT EXISTS idx_allergen_count  ON allergen_count(menu_id);`,
 ];
 
+
+const SCHEMA_VERSION_KEY = 'schema_version';
+
+/** Bump when a destructive change must run exactly once. */
+const TARGET_VERSION = 2;
+
+const VERSIONED: Record<number, string[]> = {
+  // v2: the first production draft was wrong (a sheet was tied to one site).
+  // Line table first: foreign_keys is ON.
+  2: [
+    `DROP TABLE IF EXISTS production_sheet_line`,
+    `DROP TABLE IF EXISTS production_sheet`,
+  ],
+};
+
+async function currentVersion(): Promise<number> {
+  const row = await db.selectOne<{ value: string }>(
+    `SELECT value FROM app_setting WHERE key = $1`, [SCHEMA_VERSION_KEY]);
+  return Number(row?.value ?? 1);
+}
 
 export async function runMigrations() {
   for (const sql of SCHEMA) {
@@ -210,5 +262,22 @@ export async function runMigrations() {
       console.error('Migration failed on: ', sql, '\nWith error: ', e);
       throw e;
     }
+  }
+
+  const from = await currentVersion();
+  for (let v = from + 1; v <= TARGET_VERSION; v++) {
+    for (const sql of VERSIONED[v] ?? []) {
+      try {
+        await db.execute(sql);
+      } catch (e) {
+        console.error(`Migration v${v} failed on: `, sql, '\nWith error: ', e);
+        throw e;
+      }
+    }
+    await db.execute(
+      `INSERT INTO app_setting (key, value) VALUES ($1, $2)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      [SCHEMA_VERSION_KEY, String(v)],
+    );
   }
 }
