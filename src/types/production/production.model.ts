@@ -92,6 +92,7 @@ export interface CalcLine {
   parts: number[];
   /** containers × perContainer, i.e. what is actually produced (≥ amount). */
   produced: number;
+  /** "5 × 21 + 4 × 20", built from parts so it can never disagree. */
   spread: string;
 }
 
@@ -115,22 +116,91 @@ export interface CalcResult {
 
 /** ─── View models ─────────────────────────────────────────────── */
 
-export interface SheetWithLines {
-  sheet: ProductionSheetRow;
-  lines: CalcLine[];
-  /** Sum of the fractions of every standard sheet of the same menu_meal. */
-  fractionTotal: number;
-  /** Allergen badges to show on the sheet header (alternatives only). */
-  allergenName?: string | null;
-  allergenColor?: string | null;
+/** One site of a production day, with everything the table renders. */
+export interface DaySite {
+  siteId: number;
+  /** "Groupe Livraison" — the site's display name. */
+  label: string;
+  place: string | null;
+  chainId: number;
+  chainName: string;
+  chainColor: string | null;
+  fridge: string | null;
+  maxSize: GnSize;
+  weightGroupId: number;
+  weightGroupName: string | null;
+  /** weight_group.multiplier — meal overrides are applied per sheet. */
+  multiplier: number;
+  people: number;
 }
 
-export interface ProductionDayContext {
+export interface SheetView {
+  sheet: ProductionSheetRow;
+  mealId: number;
+  mealName: string;
+  /** weight → grams, count → pieces. Drives every formatter on the sheet. */
+  unitType: UnitType;
+  /** 5 or 10 cm — a property of the DISH, never of the site. */
+  deliveryHeight: number;
+  /** Name of the GN 1/1 that carries the reference weight. */
+  containerName: string | null;
+  /** Allergen set on an alternative sheet, null on a standard one. */
+  allergenName: string | null;
+  allergenColor: string | null;
+  /** menu_meal.status — what an unsplit sheet reports. */
+  mealStatus: ProductionStatus;
+  /** sheet.status ?? mealStatus. */
+  effectiveStatus: ProductionStatus;
+  /** Live calculation with the current sites, headcounts and fractions. */
+  calc: CalcResult;
+  /** Sum of the weighted shares of the sibling sheets (toppings excluded). */
+  fractionTotal: number;
+}
+
+/** One meal of the day, with its standard sheet plus its parts and alternatives. */
+export interface MealGroup {
+  menuMealId: number;
+  mealId: number;
+  mealName: string;
+  unitType: UnitType;
+  quantityPerPerson: number;
+  /** Rollup of the sheets: done only when every part is done. */
+  status: ProductionStatus;
+  sheets: SheetView[];
+}
+
+export interface AllergenDayCount {
+  allergenId: number;
+  allergenName: string;
+  color: string | null;
+  /** site_id → headcount carrying that allergen. */
+  perSite: Record<number, number>;
+}
+
+export interface ProductionDay {
   menuId: number;
   date: string;
   servingId: number;
   closureType: string | null;
-  sheets: SheetWithLines[];
+  sites: DaySite[];
+  allergenCounts: AllergenDayCount[];
+  meals: MealGroup[];
+}
+
+/** Dashboard row: one sheet, read from the stored snapshot (no recalculation). */
+export interface ProductionSummary {
+  sheetId: number;
+  date: string;
+  servingName: string;
+  mealName: string;
+  sheetName: string;
+  allergenName: string | null;
+  allergenColor: string | null;
+  status: ProductionStatus;
+  sites: number;
+  containers: number;
+  amount: number;
+  unitType: UnitType;
 }
 
 export type ProductionFilterStatus = ProductionStatus | 'all';

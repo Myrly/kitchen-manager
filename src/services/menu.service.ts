@@ -179,5 +179,12 @@ class MenuService {
       }
     });
   }
+
+  /** How many production sheets a day already has. Read-only, for the week cards. */
+  async sheetCount(menuId: number): Promise<number> {
+    const row = await db.selectOne<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM production_sheet WHERE menu_id = $1`, [menuId]);
+    return row?.n ?? 0;
+  }
 }
 export const menuService = new MenuService();

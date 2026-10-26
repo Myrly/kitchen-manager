@@ -5,6 +5,7 @@ export const ROUTES: Route[] = [
   { id: 'config', path: '/config', component: 'page-config', label: 'Configuration', icon: 'cog' },
   { id: 'menus', path: '/menus', component: 'page-menus', label: 'Menus', icon: 'scroll-text' },
   { id: 'meals', path: '/meals', component: 'page-meals', label: 'Plats', icon: 'hamburger' },
+  { id: 'production', path: '/production', component: 'page-production', label: 'Production', icon: 'chef-hat' },
 ];
 
 export const DEFAULT_ROUTE: Route = ROUTES[0];

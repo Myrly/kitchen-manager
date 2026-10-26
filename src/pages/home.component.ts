@@ -3,6 +3,7 @@ import { customElement, state } from "lit/decorators.js";
 import { BaseComponent } from "../core/base.component";
 
 import "../ui/core/loader.component"
+import './production/production-dashboard.component';
 
 interface Stat {
   label: string;
@@ -38,33 +39,7 @@ export class HomeComponent extends BaseComponent {
     }
 
     return html`
-      <div class="flex flex-col gap-6">
-        <div class="space-y-6">
-          <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-            ${this.stats.map(
-              (stat) => html`
-                <stat-card
-                  label=${stat.label}
-                  value=${stat.value}
-                  change=${stat.change}
-                  ?positive=${stat.positive}
-                  @card-click=${(e: CustomEvent) => console.log(e.detail)}
-                ></stat-card>
-              `,
-            )}
-          </div>
-        </div>
-
-        <div class="bg-white rounded-xl border border-gray-200 p-6">
-          <h3 class="font-semibold text-gray-800 mb-4">Recent Activity</h3>
-          <div class="divide-y divide-gray-100">
-            <div class="py-3 flex justify-between items-center">
-              <span class="text-sm text-gray-600">User "Blaaa" updated settings"</span>
-              <span class="text-xs text-gray-400">2 min ago</span>
-            </div>
-          </div>
-        </div>
-      </div>
+      <production-dashboard></production-dashboard>
     `;
   }
 }
