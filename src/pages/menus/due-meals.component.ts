@@ -38,7 +38,7 @@ export class DueMealsComponent extends BaseComponent {
     this.requestUpdate();
   }
 
-  private place(rotationId: number, servingId: number) {
+  private place(rotationId: number) {
     const d = this.draft.get(rotationId);
     if (!d) return;
     this.dispatchEvent(new CustomEvent('place-due-meal', {
@@ -134,7 +134,7 @@ export class DueMealsComponent extends BaseComponent {
                   <option value=${NEW}>+ Nouveau « ${s.family} »…</option>` : nothing}
               </select>
 
-              <button @click=${() => this.place(s.rotation_id, 0)}
+              <button @click=${() => this.place(s.rotation_id)}
                       class="w-full text-sm px-2 py-1.5 rounded bg-slate-900 text-white cursor-pointer">
                 Placer
               </button>

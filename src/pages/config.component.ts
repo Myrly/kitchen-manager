@@ -12,12 +12,51 @@ import '../ui/core/toggle.component'
 import { siteService } from "../services/config/site.service";
 import { servingService } from "../services/config/serving.service";
 import { containerService } from "../services/config/container.service";
+import { settingsService } from "../services/settings.service";
 
 @customElement('page-config')
 export class ConfigComponent extends BaseComponent {
   @state() private loading: boolean = true;
+  @state() private syncPassphrase = '';
+  @state() private syncSaveMessage = '';
 
   private tabs: Tab[] = [
+    {
+      title: 'Réseau',
+      content: html`
+        <section class="max-w-2xl rounded-xl border border-gray-200 bg-white p-6">
+          <h2 class="text-lg font-semibold text-gray-900">Synchronisation entre ordinateurs</h2>
+          <p class="mt-2 text-sm text-gray-600">
+            Les ordinateurs utilisant la même phrase secrète synchronisent leurs données
+            lorsqu’ils sont connectés au même réseau.
+          </p>
+          <label class="mt-5 block text-sm font-medium text-gray-700" for="sync-passphrase">
+            Phrase secrète de la cuisine
+          </label>
+          <input
+            id="sync-passphrase"
+            type="password"
+            autocomplete="new-password"
+            .value=${this.syncPassphrase}
+            @input=${(event: Event) => {
+              this.syncPassphrase = (event.target as HTMLInputElement).value;
+              this.syncSaveMessage = '';
+            }}
+            class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
+          <p class="mt-2 text-xs text-gray-500">
+            La phrase doit être identique sur chaque ordinateur. Elle sert à éviter de
+            mélanger les données de cuisines différentes.
+          </p>
+          <div class="mt-4 flex items-center gap-3">
+            <button
+              @click=${() => this.saveSyncPassphrase()}
+              class="rounded-lg bg-slate-900 px-4 py-2 text-sm text-white cursor-pointer">
+              Enregistrer
+            </button>
+            <span class="text-sm text-gray-600">${this.syncSaveMessage}</span>
+          </div>
+        </section>`,
+    },
     {
       title: 'Types de plat',
       content: html`
@@ -164,7 +203,18 @@ export class ConfigComponent extends BaseComponent {
 
   override async connectedCallback(): Promise<void> {
     super.connectedCallback();
+    this.syncPassphrase = await settingsService.getSyncPassphrase();
     this.loading = false;
+  }
+
+  private async saveSyncPassphrase(): Promise<void> {
+    try {
+      await settingsService.setSyncPassphrase(this.syncPassphrase);
+      this.syncSaveMessage = 'Phrase secrète enregistrée.';
+    } catch (error) {
+      console.error('Unable to save the synchronization passphrase:', error);
+      this.syncSaveMessage = 'Impossible d’enregistrer la phrase secrète.';
+    }
   }
 
   override render() {

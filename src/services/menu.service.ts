@@ -71,9 +71,10 @@ class MenuService {
       `SELECT id FROM menu WHERE date = $1 AND serving_id = $2`, [date, servingId]);
     if (existing) return existing.id;
     return db.withLock(async () => {
+      const id = await db.nextId();
       const row = await db.executeReturning<{ id: number }>(
-        `INSERT INTO menu (date, serving_id) VALUES ($1, $2) RETURNING id`,
-        [date, servingId],
+        `INSERT INTO menu (id, date, serving_id) VALUES ($1, $2, $3) RETURNING id`,
+        [id, date, servingId],
       );
       return row!.id;
     });
@@ -83,10 +84,11 @@ class MenuService {
       await db.withLock(async () => {
         // ONE insert. The previous version also ran a plain INSERT before this one,
         // which is why the meal appeared twice.
+        const id = await db.nextId();
         const row = await db.executeReturning<{ id: number }>(
-          `INSERT INTO menu_meal (menu_id, meal_id, quantity_per_person, unit_type)
-           VALUES ($1, $2, $3, $4) RETURNING id`,
-          [menuId, mealId, quantity, unitType],
+          `INSERT INTO menu_meal (id, menu_id, meal_id, quantity_per_person, unit_type)
+           VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+          [id, menuId, mealId, quantity, unitType],
         );
         const newId = row?.id;
         if (!newId) throw new Error('menu_meal: insert failed');
@@ -150,15 +152,16 @@ class MenuService {
 
   async setClosure(date: string, servingId: number, closureType: string | null): Promise<void> {
     if (!servingId) throw new Error('Aucun service sélectionné.');
-    await db.withLock(() =>
-      db.execute(
-        `INSERT INTO menu (date, serving_id, closure_type)
-         VALUES ($1, $2, $3)
+    await db.withLock(async () => {
+      const id = await db.nextId();
+      await db.execute(
+        `INSERT INTO menu (id, date, serving_id, closure_type)
+         VALUES ($1, $2, $3, $4)
          ON CONFLICT(date, serving_id)
          DO UPDATE SET closure_type = excluded.closure_type`,
-        [date, servingId, closureType],
-      ),
-    );
+        [id, date, servingId, closureType],
+      );
+    });
   }
 
   async allergensFor(menuMealId: number): Promise<number[]> {

@@ -2,17 +2,27 @@ import Database from "@tauri-apps/plugin-sql";
 import { pathService } from "./path.service";
 import { runMigrations } from "./migrations";
 import { getDeviceId } from "../device.service";
+import { invoke } from "@tauri-apps/api/core";
+
+const ID_SEQUENCE_LIMIT = 1_000_000;
+
+function getCreatorId(deviceId: string): number {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < deviceId.length; index++) {
+    hash = Math.imul(hash ^ deviceId.charCodeAt(index), 0x01000193);
+  }
+  return (hash >>> 1) || 1;
+}
 
 
 class DBService {
   private db: Database | null = null;
-  private holder: string | null = null;
   private _initialized = false;
+  private writeQueue: Promise<void> = Promise.resolve();
+  private creatorId: number | null = null;
 
   async init(): Promise<void> {
     if (this._initialized) return;
-
-    this.holder = await getDeviceId();
 
     const dbPath = await pathService.resolveDbPath();
     this.db = await Database.load(`sqlite:${dbPath}`);
@@ -23,7 +33,26 @@ class DBService {
     await this.db.execute('PRAGMA foreign_keys = ON;')
 
     await runMigrations();
+    this.creatorId = getCreatorId(await getDeviceId());
+    await invoke("sync_ensure_ids");
     this._initialized = true;
+  }
+
+  async nextId(): Promise<number> {
+    if (this.creatorId == null) throw new Error("Database identity is not initialized.");
+    const key = `id_sequence_${this.creatorId}`;
+    const row = await this.executeReturning<{ value: string }>(
+      `INSERT INTO app_setting (key, value) VALUES ($1, '1')
+       ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1
+       RETURNING value`,
+      [key],
+    );
+    if (!row) throw new Error("Could not allocate a database id.");
+    const sequence = Number(row.value);
+    if (!Number.isSafeInteger(sequence) || sequence >= ID_SEQUENCE_LIMIT) {
+      throw new Error("Database id sequence limit reached for this device.");
+    }
+    return this.creatorId * ID_SEQUENCE_LIMIT + sequence;
   }
 
   async relocate(): Promise<void> {
@@ -51,7 +80,7 @@ class DBService {
     return rows[0] ?? null;
   }
 
-  /** Raw write, no lock. Use for migrations / setup only. */
+  /** Raw write. Callers that make related writes should use withLock(). */
   async execute(sql: string, params: unknown[] = []): Promise<void> {
     await this.dbOrThrow.execute(sql, params);
     return;
@@ -62,45 +91,11 @@ class DBService {
     return rows[0] ?? null;
   }
 
+  /** Serializes compound writes in this process; it does not lock the database across devices. */
   async withLock<T>(fn: () => Promise<T>): Promise<T> {
-    if (!(await this.acquireLock())) {
-      throw new Error('Another user is currently editing. Try again later.');
-    }
-    try {
-      return await fn();
-    } finally {
-      await this.releaseLock();
-    }
-  }
-
-  private async acquireLock(): Promise<boolean> {
-    const db = this.dbOrThrow;
-    const now = new Date().toISOString();
-    const staleBefore = new Date(Date.now() - 30_000).toISOString();
-
-    await db.execute(
-      `INSERT INTO _lock (id, holder, acquired_at) VALUES (1, $1, $2)
-      ON CONFLICT(id) DO UPDATE
-        SET holder = excluded.holder, acquired_at = excluded.acquired_at
-      WHERE _lock.acquired_at < $3`,
-      [this.holder, now, staleBefore],
-    );
-
-    const rows = await db.select<{ holder: string }[]>(
-      'SELECT holder FROM _lock WHERE id = 1'
-    );
-
-    return rows[0]?.holder === this.holder;
-  }
-
-  private async releaseLock() {
-    await this.dbOrThrow.execute('DELETE FROM _lock WHERE id = 1 AND holder = $1', [this.holder]);
-  }
-
-  async prepareForCopy() {
-    const db = this.dbOrThrow;
-    await db.execute('PRAGMA wal_checkpoint(TRUNCATE)');
-    await db.close();
+    const operation = this.writeQueue.then(fn);
+    this.writeQueue = operation.then(() => undefined, () => undefined);
+    return operation;
   }
 
 }

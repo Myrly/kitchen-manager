@@ -21,13 +21,13 @@ class AllergenService {
     opts: { alternative?: boolean; color?: string; symbol?: string } = {},
   ): Promise<number> {
     return db.withLock(async () => {
+      const id = await db.nextId();
       await db.execute(
-        `INSERT INTO allergen (name, is_alternative_offered, color, symbol)
-         VALUES ($1, $2, $3, $4)`,
-        [name, opts.alternative ? 1 : 0, opts.color ?? null, opts.symbol ?? null],
+        `INSERT INTO allergen (id, name, is_alternative_offered, color, symbol)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [id, name, opts.alternative ? 1 : 0, opts.color ?? null, opts.symbol ?? null],
       );
-      const row = await db.selectOne<{ id: number }>(`SELECT last_insert_rowid() AS id`);
-      return row!.id;
+      return id;
     });
   }
 

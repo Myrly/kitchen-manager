@@ -30,14 +30,14 @@ class ContainerService {
     capacity?: number; formula?: number; picture?: string;
   }): Promise<number> {
     return db.withLock(async () => {
+      const id = await db.nextId();
       await db.execute(
-        `INSERT INTO container (name, size, height, capacity, formula, picture)
-         VALUES ($1, $2, $3, $4, $5, $6)`,
-        [input.name, input.size, input.height, input.capacity ?? null,
+        `INSERT INTO container (id, name, size, height, capacity, formula, picture)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [id, input.name, input.size, input.height, input.capacity ?? null,
          input.formula ?? null, input.picture ?? null],
       );
-      const row = await db.selectOne<{ id: number }>(`SELECT last_insert_rowid() AS id`);
-      return row!.id;
+      return id;
     });
   }
 

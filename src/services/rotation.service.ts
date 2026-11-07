@@ -77,10 +77,11 @@ class RotationService {
     if (!Number.isInteger(input.frequency) || input.frequency < 1)
       throw new Error('Fréquence invalide.');
     return db.withLock(async () => {
+      const id = await db.nextId();
       const row = await db.executeReturning<{ id: number }>(
-        `INSERT INTO rotation (name, family, frequency, anchor_date, active)
-         VALUES ($1, $2, $3, $4, 1) RETURNING id`,
-        [input.name.trim(), input.family?.trim() || null, input.frequency, input.anchorDate],
+        `INSERT INTO rotation (id, name, family, frequency, anchor_date, active)
+         VALUES ($1, $2, $3, $4, $5, 1) RETURNING id`,
+        [id, input.name.trim(), input.family?.trim() || null, input.frequency, input.anchorDate],
       );
       if (!row) throw new Error('rotation: insert failed');
       return row.id;

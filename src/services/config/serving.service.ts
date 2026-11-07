@@ -28,16 +28,17 @@ class ServingService {
 
   async create(name: string, price?: number, validDays?: string[]): Promise<number> {
     return db.withLock(async () => {
-      const row = await db.executeReturning<{ id: number }>(
-        `INSERT INTO serving (name, valid_days) VALUES ($1, $2) RETURNING id`,
-        [name, (validDays && validDays.length ? validDays : ['1','2','3','4','5']).join(',')],
+      const id = await db.nextId();
+      await db.execute(
+        `INSERT INTO serving (id, name, valid_days) VALUES ($1, $2, $3)`,
+        [id, name, (validDays && validDays.length ? validDays : ['1','2','3','4','5']).join(',')],
       );
-      const id = row!.id;   // guaranteed to be THIS serving's id
 
       if (price != null && !Number.isNaN(price)) {
+        const priceId = await db.nextId();
         await db.execute(
-          `INSERT INTO serving_price (serving_id, price, valid_from) VALUES ($1, $2, $3)`,
-          [id, price, new Date().toISOString().slice(0, 10)]);
+          `INSERT INTO serving_price (id, serving_id, price, valid_from) VALUES ($1, $2, $3, $4)`,
+          [priceId, id, price, new Date().toISOString().slice(0, 10)]);
       }
       return id;
     });
@@ -56,7 +57,11 @@ class ServingService {
         if (current !== patch.price) {
           const today = new Date().toISOString().slice(0, 10);
           await db.execute(`UPDATE serving_price SET valid_to = $1 WHERE serving_id = $2 AND valid_to IS NULL`, [today, id]);
-          await db.execute(`INSERT INTO serving_price (serving_id, price, valid_from) VALUES ($1, $2, $3)`, [id, patch.price, today]);
+          const priceId = await db.nextId();
+          await db.execute(
+            `INSERT INTO serving_price (id, serving_id, price, valid_from) VALUES ($1, $2, $3, $4)`,
+            [priceId, id, patch.price, today],
+          );
         }
       }
     });
@@ -104,8 +109,8 @@ class ServingService {
       );
       // Open the new one
       await db.execute(
-        `INSERT INTO serving_price (serving_id, price, valid_from) VALUES ($1, $2, $3)`,
-        [servingId, newPrice, validFrom],
+        `INSERT INTO serving_price (id, serving_id, price, valid_from) VALUES ($1, $2, $3, $4)`,
+        [await db.nextId(), servingId, newPrice, validFrom],
       );
     });
   }

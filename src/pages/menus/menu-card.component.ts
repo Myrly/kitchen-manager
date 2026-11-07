@@ -107,7 +107,7 @@ export class MenuCardComponent extends BaseComponent {
           </div>
         </div>
 
-        ${this.card.meals.map((mm, idx, arr) => {
+        ${this.card.meals.map((mm, idx) => {
           const allergens = this.parseAllergens(mm.allergens);
           return html`
             <div class="py-1.5 ${idx === 0 ? '' : 'border-t border-gray-200'} space-y-1">

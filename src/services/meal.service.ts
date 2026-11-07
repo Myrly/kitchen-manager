@@ -80,10 +80,11 @@ class MealService {
     name: string; mealTypeId: number; deliveryHeight: number; family?: string | null;
   }): Promise<number> {
     return db.withLock(async () => {
+      const id = await db.nextId();
       const row = await db.executeReturning<{ id: number }>(
-        `INSERT INTO meal (name, meal_type_id, delivery_height, family)
-          VALUES ($1, $2, $3, $4) RETURNING id`,
-        [input.name, input.mealTypeId, input.deliveryHeight, input.family?.trim() || null],
+        `INSERT INTO meal (id, name, meal_type_id, delivery_height, family)
+          VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+        [id, input.name, input.mealTypeId, input.deliveryHeight, input.family?.trim() || null],
       );
       if (!row) throw new Error('meal: insert failed');
       return row.id;

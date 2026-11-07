@@ -62,14 +62,14 @@ class SiteService {
     place?: string;
   }): Promise<number> {
     return db.withLock(async () => {
+      const id = await db.nextId();
       await db.execute(
-        `INSERT INTO site ("group", delivery, place, chain_id, weight_group_id, max_size)
-         VALUES ($1, $2, $3, $4, $5, $6)`,
-        [input.group ?? null, input.delivery ?? null, input.place ?? null,
+        `INSERT INTO site (id, "group", delivery, place, chain_id, weight_group_id, max_size)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [id, input.group ?? null, input.delivery ?? null, input.place ?? null,
          input.chainId, input.weightGroupId, input.maxSize ?? '1/1'],
       );
-      const row = await db.selectOne<{ id: number }>(`SELECT last_insert_rowid() AS id`);
-      return row!.id;
+      return id;
     });
   }
 
@@ -130,12 +130,12 @@ class SiteService {
 
   async createChain(name: string, color?: string, fridge?: string): Promise<number> {
     return db.withLock(async () => {
+      const id = await db.nextId();
       await db.execute(
-        `INSERT INTO site_chain (name, color, corresponding_fridge) VALUES ($1, $2, $3)`,
-        [name, color ?? null, fridge ?? null],
+        `INSERT INTO site_chain (id, name, color, corresponding_fridge) VALUES ($1, $2, $3, $4)`,
+        [id, name, color ?? null, fridge ?? null],
       );
-      const row = await db.selectOne<{ id: number }>(`SELECT last_insert_rowid() AS id`);
-      return row!.id;
+      return id;
     });
   }
 
@@ -169,9 +169,12 @@ class SiteService {
 
   async createWeightGroup(name: string, multiplier: number): Promise<number> {
     return db.withLock(async () => {
-      await db.execute(`INSERT INTO weight_group (name, multiplier) VALUES ($1, $2)`, [name, multiplier]);
-      const row = await db.selectOne<{ id: number }>(`SELECT last_insert_rowid() AS id`);
-      return row!.id;
+      const id = await db.nextId();
+      await db.execute(
+        `INSERT INTO weight_group (id, name, multiplier) VALUES ($1, $2, $3)`,
+        [id, name, multiplier],
+      );
+      return id;
     });
   }
 

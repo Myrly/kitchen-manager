@@ -1,7 +1,7 @@
 import { html } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
 import { BaseComponent } from '../../core/base.component';
-import { menuService, type MenuCard } from '../../services/menu.service';
+import { menuService } from '../../services/menu.service';
 import { servingService, type Serving } from '../../services/config/serving.service';
 import { settingsService } from '../../services/settings.service';
 import { isoWeek, mondayOfWeek, weekDates, schoolWeek, mondayOfIsoWeek } from '../../core/dates';
@@ -17,7 +17,6 @@ export class MenusComponent extends BaseComponent {
   @state() private schoolWeek1 = 36;
   @state() private year = new Date().getFullYear();
   @state() private days: DaySlot[] = [];
-  @state() private addDate = '';
 
   private get monday() { return mondayOfWeek(this.anchor); }
   private get dates() { return weekDates(this.monday); }
@@ -46,7 +45,6 @@ export class MenusComponent extends BaseComponent {
       const served = valid.has(i + 1);
       return { date: d, served, card: served ? await menuService.getMenu(d, this.servingId) : null };
     }));
-    this.addDate = this.days.find(d => d.served)?.date ?? this.dates[0];
   }
 
   private jumpToWeek(week: number) {
