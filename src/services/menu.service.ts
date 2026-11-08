@@ -5,6 +5,8 @@ export interface MenuCard {
   date: string;
   serving_id: number;
   closure_type: string | null;
+  production_batch_id: number | null;
+  production_status: string | null;
   status: 'todo' | 'doing' | 'done';   // derived
   meals: MenuMealRow[];
 }
@@ -37,8 +39,16 @@ class MenuService {
 
   /** The menu for one (date, serving), or null. */
   async getMenu(date: string, servingId: number): Promise<MenuCard | null> {
-    const menu = await db.selectOne<{ id: number; closure_type: string | null }>(
-      `SELECT id, closure_type FROM menu WHERE date = $1 AND serving_id = $2`,
+    const menu = await db.selectOne<{
+      id: number;
+      closure_type: string | null;
+      production_batch_id: number | null;
+      production_status: string | null;
+    }>(
+      `SELECT m.id, m.closure_type, b.id AS production_batch_id, b.status AS production_status
+         FROM menu m
+         LEFT JOIN production_batch b ON b.menu_id = m.id
+        WHERE m.date = $1 AND m.serving_id = $2`,
       [date, servingId],
     );
     if (!menu) return null;
@@ -62,6 +72,8 @@ class MenuService {
     return {
       id: menu.id, date, serving_id: servingId,
       closure_type: menu.closure_type,
+      production_batch_id: menu.production_batch_id,
+      production_status: menu.production_status,
       meals,
       status: this.rollup(meals),
     };
@@ -92,6 +104,7 @@ class MenuService {
 
   async addMeal(menuId: number, mealId: number, quantity: number, unitType: 'weight' | 'count'): Promise<void> {
       await db.withLock(async () => {
+        await this.assertMenuUnlocked(menuId);
         // ONE insert. The previous version also ran a plain INSERT before this one,
         // which is why the meal appeared twice.
         const id = await db.nextId();
@@ -130,24 +143,37 @@ class MenuService {
       });
     }
 
+  async removeMeal(menuMealId: number): Promise<void> {
+    await db.withLock(async () => {
+      await this.assertMenuMealUnlocked(menuMealId);
+      await db.execute(`DELETE FROM menu_meal_allergen WHERE menu_meal_id = $1`, [menuMealId]);
+      await db.execute(`DELETE FROM menu_meal WHERE id = $1`, [menuMealId]);
+    });
+  }
+
   async updateQuantity(menuMealId: number, quantity: number, unit?: 'weight' | 'count'): Promise<void> {
-    await db.withLock(() =>
-      db.execute(
+    await db.withLock(async () => {
+      await this.assertMenuMealUnlocked(menuMealId);
+      await db.execute(
         `UPDATE menu_meal SET quantity_per_person = $1, unit_type = COALESCE($2, unit_type) WHERE id = $3`,
-        [quantity, unit ?? null, menuMealId]));
+        [quantity, unit ?? null, menuMealId]);
+    });
   }
 
   async setMealStatus(menuMealId: number, status: string): Promise<void> {
-    await db.withLock(() =>
-      db.execute(`UPDATE menu_meal SET status = $1 WHERE id = $2`, [status, menuMealId]));
+    await db.withLock(async () => {
+      await this.assertMenuMealUnlocked(menuMealId);
+      await db.execute(`UPDATE menu_meal SET status = $1 WHERE id = $2`, [status, menuMealId]);
+    });
   }
 
   /** Only allowed when the meal is done — guard in UI too. */
   async setFeedback(menuMealId: number, f: {
     taste_rating?: string; comeback_level?: string; prep_difficulty?: string; feedback_note?: string;
   }): Promise<void> {
-    await db.withLock(() =>
-      db.execute(
+    await db.withLock(async () => {
+      await this.assertMenuMealUnlocked(menuMealId);
+      await db.execute(
         `UPDATE menu_meal SET
            taste_rating = COALESCE($1, taste_rating),
            comeback_level = COALESCE($2, comeback_level),
@@ -156,13 +182,18 @@ class MenuService {
          WHERE id = $5`,
         [f.taste_rating ?? null, f.comeback_level ?? null,
          f.prep_difficulty ?? null, f.feedback_note ?? null, menuMealId],
-      ),
-    );
+      );
+    });
   }
 
   async setClosure(date: string, servingId: number, closureType: string | null): Promise<void> {
     if (!servingId) throw new Error('Aucun service sélectionné.');
     await db.withLock(async () => {
+      const menu = await db.selectOne<{ id: number }>(
+        `SELECT id FROM menu WHERE date = $1 AND serving_id = $2`,
+        [date, servingId],
+      );
+      if (menu) await this.assertMenuUnlocked(menu.id);
       const id = await db.nextId();
       await db.execute(
         `INSERT INTO menu (id, date, serving_id, closure_type)
@@ -183,6 +214,7 @@ class MenuService {
   /** Replace the allergen set for one menu_meal (history lives on this row). */
   async setAllergens(menuMealId: number, allergenIds: number[]): Promise<void> {
     await db.withLock(async () => {
+      await this.assertMenuMealUnlocked(menuMealId);
       await db.execute(`DELETE FROM menu_meal_allergen WHERE menu_meal_id = $1`, [menuMealId]);
       for (const a of allergenIds) {
         await db.execute(
@@ -191,6 +223,22 @@ class MenuService {
         );
       }
     });
+  }
+
+  private async assertMenuMealUnlocked(menuMealId: number): Promise<void> {
+    const row = await db.selectOne<{ menu_id: number }>(
+      `SELECT menu_id FROM menu_meal WHERE id = $1`,
+      [menuMealId],
+    );
+    if (row) await this.assertMenuUnlocked(row.menu_id);
+  }
+
+  private async assertMenuUnlocked(menuId: number): Promise<void> {
+    const batch = await db.selectOne<{ id: number }>(
+      `SELECT id FROM production_batch WHERE menu_id = $1`,
+      [menuId],
+    );
+    if (batch) throw new Error('Ce menu est verrouillé car sa production a été lancée.');
   }
 }
 export const menuService = new MenuService();

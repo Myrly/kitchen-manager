@@ -15,12 +15,16 @@ class RouterService {
   }
 
   pwd(): string {
-    return this.currentPath;
+    return new URL(this.currentPath, location.origin).pathname;
   }
 
   route(): Route {
-    console.log(this.currentPath);
-    return ROUTES.find(route => route.path === this.currentPath) || ROUTES[0];
+    return ROUTES.find(route => route.path === new URL(this.currentPath, location.origin).pathname) || ROUTES[0];
+  }
+
+  syncLocation(): void {
+    this.currentPath = `${location.pathname}${location.search}`;
+    this.notify(this.currentPath);
   }
 
   onNavigate(callback: Listener) {

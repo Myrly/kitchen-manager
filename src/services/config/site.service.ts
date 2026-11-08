@@ -32,12 +32,6 @@ export interface Site {
   weight_group_name?: string | null;
 }
 
-export interface SiteMaxContainer {
-  site_id: number;
-  container_id: number;
-  max_weight: number;
-}
-
 class SiteService {
   async list(): Promise<Site[]> {
     return db.select<Site>(
@@ -114,27 +108,6 @@ class SiteService {
     await db.withLock(() =>
       db.execute(`UPDATE site SET archived_at = datetime('now') WHERE id = $1`, [id]),
     );
-  }
-
-  // ---- site_max_container (allowed formats per site) ------------------
-
-  async allowedContainers(siteId: number): Promise<SiteMaxContainer[]> {
-    return db.select<SiteMaxContainer>(
-      `SELECT * FROM site_max_container WHERE site_id = $1`,
-      [siteId],
-    );
-  }
-
-  async setAllowedContainers(siteId: number, rows: { containerId: number; maxWeight: number }[]): Promise<void> {
-    await db.withLock(async () => {
-      await db.execute(`DELETE FROM site_max_container WHERE site_id = $1`, [siteId]);
-      for (const r of rows) {
-        await db.execute(
-          `INSERT INTO site_max_container (site_id, container_id, max_weight) VALUES ($1, $2, $3)`,
-          [siteId, r.containerId, r.maxWeight],
-        );
-      }
-    });
   }
 
   // ---- site_chain (nested reference list) -----------------------------

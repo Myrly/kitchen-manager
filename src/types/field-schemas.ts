@@ -19,6 +19,7 @@ export interface FieldConfig {
   label: string;
   kind: FieldKind;
   options?: () => Promise<Option[]>;
+  createOption?: (name: string) => Promise<Option>;
   hideInTable?: boolean;
   hideInForm?: boolean;
   required?: boolean;
@@ -37,6 +38,12 @@ const opts = <T extends { id: number; name: string }>(
   fetcher: () => Promise<T[]>,
 ) => () => fetcher().then(rows => rows.map(r => ({ value: r.id, label: r.name })));
 
+const createCulinaryGroupOption = async (name: string): Promise<Option> => {
+  const { culinaryGroupService } = await import('../services/config/culinary-group.service');
+  const id = await culinaryGroupService.create(name);
+  return { value: id, label: name.trim() };
+};
+
 export const FIELD_SCHEMAS: Record<string, FieldConfig[]> = {
   // ─── CATALOGUE ───────────────────────────────────────────────
   meal_type: [
@@ -53,7 +60,8 @@ export const FIELD_SCHEMAS: Record<string, FieldConfig[]> = {
     { key: 'meal_type_id',    label: 'Type de repas',  kind: 'select', required: true,
       options: opts(() => import('../services/config/meal-type.service').then(m => m.mealTypeService.list())) },
     { key: 'culinary_group_id', label: 'Catégorie culinaire', kind: 'select',
-      options: opts(() => import('../services/config/culinary-group.service').then(m => m.culinaryGroupService.list())) },
+      options: opts(() => import('../services/config/culinary-group.service').then(m => m.culinaryGroupService.list())),
+      createOption: createCulinaryGroupOption },
     { key: 'delivery_height', label: 'Hauteur de livraison', kind: 'number', required: true },
     { key: 'family',          label: 'Famille (rotation)', kind: 'text' },
   ],
@@ -129,7 +137,8 @@ export const FIELD_SCHEMAS: Record<string, FieldConfig[]> = {
     { key: 'mealTypeId', label: 'Type de repas', kind: 'select', required: true,
       options: opts(() => import('../services/config/meal-type.service').then(m => m.mealTypeService.list())) },
     { key: 'culinaryGroupId', label: 'Catégorie culinaire', kind: 'select',
-      options: opts(() => import('../services/config/culinary-group.service').then(m => m.culinaryGroupService.list())) },
+      options: opts(() => import('../services/config/culinary-group.service').then(m => m.culinaryGroupService.list())),
+      createOption: createCulinaryGroupOption },
     { key: 'deliveryHeight', label: 'Hauteur (cm)', kind: 'number', required: true },
     { key: 'quantity', label: 'Quantité par personne — pour cette fois uniquement', kind: 'number' },
     { key: 'unit', label: 'Unité', kind: 'select', required: true,
