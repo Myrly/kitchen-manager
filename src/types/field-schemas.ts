@@ -44,10 +44,16 @@ export const FIELD_SCHEMAS: Record<string, FieldConfig[]> = {
     { key: 'color', label: 'Couleur',      kind: 'color' },
   ],
 
+  culinary_group: [
+    { key: 'name', label: 'Nom', kind: 'text', required: true },
+  ],
+
   meal: [
     { key: 'name',            label: 'Nom',            kind: 'text', required: true },
     { key: 'meal_type_id',    label: 'Type de repas',  kind: 'select', required: true,
       options: opts(() => import('../services/config/meal-type.service').then(m => m.mealTypeService.list())) },
+    { key: 'culinary_group_id', label: 'Catégorie culinaire', kind: 'select',
+      options: opts(() => import('../services/config/culinary-group.service').then(m => m.culinaryGroupService.list())) },
     { key: 'delivery_height', label: 'Hauteur de livraison', kind: 'number', required: true },
     { key: 'family',          label: 'Famille (rotation)', kind: 'text' },
   ],
@@ -97,7 +103,7 @@ export const FIELD_SCHEMAS: Record<string, FieldConfig[]> = {
     { key: 'weight_group_id', label: 'Groupe de poids', kind: 'select', required: true, hideInTable: true,
       options: opts(() => import('../services/config/site.service').then(m => m.siteService.listWeightGroups())) },
 
-    { key: 'chain_name',        label: 'Chaîne',         kind: 'text', hideInForm: true },
+    { key: 'chain_name',        label: 'Chaîne',         kind: 'text', hideInForm: true, hideInTable: true },
     { key: 'weight_group_name', label: 'Groupe de poids', kind: 'text', hideInForm: true },
 
     { key: 'max_size', label: 'Taille max', kind: 'select', required: true,
@@ -113,7 +119,6 @@ export const FIELD_SCHEMAS: Record<string, FieldConfig[]> = {
     { key: 'name',     label: 'Nom',      kind: 'text', required: true },
     { key: 'size',     label: 'Format',   kind: 'select', required: true, options: containerSizeOptions },
     { key: 'height',   label: 'Hauteur',  kind: 'number', required: true },
-    { key: 'capacity', label: 'Capacité', kind: 'number' },
     { key: 'formula',  label: 'Formule',  kind: 'number' },
   ],
 
@@ -123,6 +128,8 @@ export const FIELD_SCHEMAS: Record<string, FieldConfig[]> = {
     { key: 'name', label: 'Nom', kind: 'text', required: true },
     { key: 'mealTypeId', label: 'Type de repas', kind: 'select', required: true,
       options: opts(() => import('../services/config/meal-type.service').then(m => m.mealTypeService.list())) },
+    { key: 'culinaryGroupId', label: 'Catégorie culinaire', kind: 'select',
+      options: opts(() => import('../services/config/culinary-group.service').then(m => m.culinaryGroupService.list())) },
     { key: 'deliveryHeight', label: 'Hauteur (cm)', kind: 'number', required: true },
     { key: 'quantity', label: 'Quantité par personne — pour cette fois uniquement', kind: 'number' },
     { key: 'unit', label: 'Unité', kind: 'select', required: true,

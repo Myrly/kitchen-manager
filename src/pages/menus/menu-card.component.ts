@@ -13,6 +13,7 @@ import './quantity-modal.component'
 export class MenuCardComponent extends BaseComponent {
   @property({ type: Object }) card: MenuCard | null = null;
   @property({ type: Number }) servingId = 0;
+  @property({ type: String }) servingName = '';
   @property({ type: String }) date = '';
 
   @state() private closing = false;
@@ -43,16 +44,7 @@ export class MenuCardComponent extends BaseComponent {
   }
 
 
-  private fmtDate(iso: string): string {
-    const d = new Date(iso + 'T00:00:00Z');
-    const s = new Intl.DateTimeFormat('fr-FR', {
-      weekday: 'short', day: 'numeric', month: 'short', year: 'numeric',
-      timeZone: 'UTC',
-    }).format(d);
-    return s.charAt(0).toUpperCase() + s.slice(1);
-  }
-
-  private parseAllergens(raw: string | null): { name: string; color: string | null }[] {
+  private parseAllergens(raw: string | null): { id: number; name: string; color: string | null }[] {
     if (!raw) return [];
     try {
       const arr = JSON.parse(raw);
@@ -64,14 +56,14 @@ export class MenuCardComponent extends BaseComponent {
     if (!this.card || !this.card.meals) {
       return html`
         <div class="relative min-h-45 bg-white rounded-xl border border-dashed border-gray-300 p-4 flex flex-col gap-2">
-          <div class="text-sm font-medium text-gray-700 truncate whitespace-nowrap">${this.fmtDate(this.date)}</div>
+          <div class="text-sm font-medium text-gray-700 truncate whitespace-nowrap">${this.servingName}</div>
           <button @click=${() => this.startMenu()}
                   class="px-3 py-1.5 text-sm rounded-lg bg-slate-900 text-white cursor-pointer">+ Démarrer</button>
           <button @click=${() => (this.closing = true)}
                   class="px-3 py-1.5 text-sm rounded-lg border border-gray-200 text-gray-600 cursor-pointer">Fermer ce jour</button>
 
           ${this.closing ? html`
-            <div class="absolute inset-0 z-30 bg-white rounded-xl overflow-y-auto
+            <div class="absolute inset-0 z-30 bg-white rounded-xl
                         flex flex-col items-stretch gap-1.5 p-3">
               <span class="text-xs text-gray-500 text-center mb-0.5">Motif de fermeture</span>
               <button @click=${() => this.setClosure('holiday')}  class="text-sm px-2 py-1.5 rounded border border-gray-200 cursor-pointer hover:bg-gray-50">Férié</button>
@@ -85,7 +77,7 @@ export class MenuCardComponent extends BaseComponent {
     if (this.card.closure_type) {
       return html`
         <div class="bg-gray-50 min-h-45 rounded-xl border border-gray-200 p-4">
-          <div class="text-sm font-medium text-gray-700 truncate whitespace-nowrap">${this.fmtDate(this.date)}</div>
+          <div class="text-sm font-medium text-gray-700 truncate whitespace-nowrap">${this.servingName}</div>
           <span class="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-700">
             ${CLOSURE_LABEL[this.card.closure_type]}
           </span>
@@ -97,7 +89,7 @@ export class MenuCardComponent extends BaseComponent {
     return html`
       <div class="relative bg-white min-h-45 rounded-xl border border-gray-200 p-4 space-y-2">
         <div class="flex flex-col gap-1 items-center justify-between">
-          <span class="text-sm font-medium text-gray-700 truncate whitespace-nowrap">${this.fmtDate(this.date)}</span>
+          <span class="text-sm font-medium text-gray-700 truncate whitespace-nowrap">${this.servingName}</span>
           <div class="flex items-center gap-2">
             <span class="text-xs px-2 py-0.5 rounded-full ${this.statusPill(this.card.status)}">
               ${STATUS_LABEL[this.card.status]}
@@ -107,7 +99,7 @@ export class MenuCardComponent extends BaseComponent {
           </div>
         </div>
 
-        ${this.card.meals.map((mm, idx, arr) => {
+        ${this.card.meals.map((mm, idx) => {
           const allergens = this.parseAllergens(mm.allergens);
           return html`
             <div class="py-1.5 ${idx === 0 ? '' : 'border-t border-gray-200'} space-y-1">
@@ -141,6 +133,7 @@ export class MenuCardComponent extends BaseComponent {
                   : html`<span class="text-[10px] text-gray-300">Aucun allergène</span>`}
                 </div>
                 <allergen-picker .menuMealId=${mm.id}
+                                 .selected=${allergens.map(allergen => allergen.id)}
                                  .hasAllergens=${allergens.length > 0}
                                  @allergens-changed=${() => this.refresh()}></allergen-picker>
               </div>
@@ -156,7 +149,7 @@ export class MenuCardComponent extends BaseComponent {
           .addDate=${this.date}></meal-quick-add>
 
         ${this.closing ? html`
-          <div class="absolute inset-0 z-30 bg-white rounded-xl overflow-y-auto
+          <div class="absolute inset-0 z-30 bg-white rounded-xl
                       flex flex-col items-stretch gap-1.5 p-3">
             <span class="text-xs text-gray-500 text-center mb-0.5">Motif de fermeture</span>
             <button @click=${() => this.setClosure('holiday')}  class="text-sm px-2 py-1.5 rounded border border-gray-200 cursor-pointer hover:bg-gray-50">Férié</button>

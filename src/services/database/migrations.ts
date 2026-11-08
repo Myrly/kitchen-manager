@@ -14,10 +14,18 @@ const SCHEMA = [
      archived_at TEXT
    );`,
 
+  `CREATE TABLE IF NOT EXISTS culinary_group (
+     id          INTEGER PRIMARY KEY AUTOINCREMENT,
+     name        TEXT NOT NULL,
+     position    INTEGER NOT NULL DEFAULT 0,
+     archived_at TEXT
+   );`,
+
   `CREATE TABLE IF NOT EXISTS meal (
      id             INTEGER PRIMARY KEY AUTOINCREMENT,
      name           TEXT NOT NULL,
      meal_type_id   INTEGER NOT NULL REFERENCES meal_type(id),
+     culinary_group_id INTEGER REFERENCES culinary_group(id),
      delivery_height INTEGER NOT NULL,
      family         TEXT,
      archived_at    TEXT
@@ -36,6 +44,7 @@ const SCHEMA = [
      id          INTEGER PRIMARY KEY AUTOINCREMENT,
      name        TEXT NOT NULL,
      valid_days  TEXT NOT NULL DEFAULT '1,2,3,4,5',
+     position    INTEGER NOT NULL DEFAULT 0,
      archived_at TEXT
    );`,
 
@@ -60,6 +69,7 @@ const SCHEMA = [
      name                TEXT NOT NULL,
      color               TEXT,
      corresponding_fridge TEXT,
+     position            INTEGER NOT NULL DEFAULT 0,
      archived_at         TEXT
    );`,
 
@@ -71,6 +81,7 @@ const SCHEMA = [
      chain_id        INTEGER NOT NULL REFERENCES site_chain(id),
      weight_group_id INTEGER NOT NULL REFERENCES weight_group(id),
      max_size        TEXT NOT NULL DEFAULT '1/1' CHECK (max_size IN ('1/1','1/2','1/3')),
+     position        INTEGER NOT NULL DEFAULT 0,
      archived_at     TEXT
    );`,
 
@@ -79,7 +90,6 @@ const SCHEMA = [
      name      TEXT NOT NULL,
      size      TEXT NOT NULL,
      height    INTEGER NOT NULL,
-     capacity  REAL,
      formula   REAL,
      picture   TEXT,
      archived_at TEXT
@@ -165,6 +175,7 @@ const SCHEMA = [
      id          INTEGER PRIMARY KEY AUTOINCREMENT,
      name        TEXT NOT NULL,
      anchor_date TEXT NOT NULL,
+     serving_id  INTEGER NOT NULL REFERENCES serving(id),
      family      TEXT,
      frequency   INTEGER NOT NULL,
      active      INTEGER NOT NULL DEFAULT 1,
@@ -177,17 +188,18 @@ const SCHEMA = [
      PRIMARY KEY (rotation_id, meal_id)
    );`,
 
+  `CREATE TABLE IF NOT EXISTS site_max_container (
+     site_id      INTEGER NOT NULL REFERENCES site(id),
+     container_id INTEGER NOT NULL REFERENCES container(id),
+     max_weight   REAL NOT NULL,
+     PRIMARY KEY (site_id, container_id)
+   );`,
+
   // --- INFRASTRUCTURE ----------------------------------------
 
   `CREATE TABLE IF NOT EXISTS app_setting (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
-  );`,
-
-  `CREATE TABLE IF NOT EXISTS _lock (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    holder TEXT NOT NULL,
-    acquired_at TEXT NOT NULL
   );`,
 
   // ─── INDEXES ───────────────────────────────────────────────
@@ -201,6 +213,13 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS idx_price_serving   ON serving_price(serving_id, valid_from);`,
 ];
 
+const SYNC_TABLES = [
+  "meal_type", "culinary_group", "meal", "allergen", "serving", "serving_price",
+  "weight_group", "site_chain", "site", "container", "meal_container",
+  "menu", "menu_serving", "site_count", "menu_meal", "menu_meal_allergen",
+  "production_sheet", "production_sheet_line", "rotation", "rotation_meal",
+  "site_max_container",
+];
 
 export async function runMigrations() {
   for (const sql of SCHEMA) {
@@ -210,5 +229,163 @@ export async function runMigrations() {
       console.error('Migration failed on: ', sql, '\nWith error: ', e);
       throw e;
     }
+  }
+
+  for (const [table, orderColumn] of [
+    ["serving", "name"],
+    ["site_chain", "name"],
+    ["site", '"place"'],
+  ] as const) {
+    const tableInfo = await db.select<{ name: string }>(`PRAGMA table_info(${table})`);
+    if (!tableInfo.some(column => column.name === "position")) {
+      await db.execute(`ALTER TABLE ${table} ADD COLUMN position INTEGER NOT NULL DEFAULT 0`);
+      await db.execute(
+        `UPDATE ${table} AS current
+            SET position = (
+              SELECT COUNT(*) - 1 FROM ${table} preceding
+               WHERE preceding.${orderColumn} < current.${orderColumn}
+                  OR (preceding.${orderColumn} = current.${orderColumn}
+                      AND preceding.id < current.id)
+            )`,
+      );
+    }
+  }
+
+  const mealColumns = await db.select<{ name: string }>("PRAGMA table_info(meal)");
+  if (!mealColumns.some(column => column.name === "culinary_group_id")) {
+    await db.execute(
+      "ALTER TABLE meal ADD COLUMN culinary_group_id INTEGER REFERENCES culinary_group(id)",
+    );
+  }
+  const containerColumns = await db.select<{ name: string }>("PRAGMA table_info(container)");
+  if (containerColumns.some(column => column.name === "capacity")) {
+    await db.execute("ALTER TABLE container DROP COLUMN capacity");
+  }
+
+  const rotationColumns = await db.select<{ name: string }>("PRAGMA table_info(rotation)");
+  if (!rotationColumns.some(column => column.name === "serving_id")) {
+    await db.execute("ALTER TABLE rotation ADD COLUMN serving_id INTEGER REFERENCES serving(id)");
+    await db.execute(
+      `UPDATE rotation
+          SET serving_id = (
+            SELECT id FROM serving
+             WHERE archived_at IS NULL
+             ORDER BY position, id
+             LIMIT 1
+          )
+        WHERE serving_id IS NULL`,
+    );
+  }
+
+  await db.execute(
+    `CREATE TABLE IF NOT EXISTS _sync_conflict (
+       table_name TEXT NOT NULL,
+       local_id INTEGER NOT NULL,
+       remote_id INTEGER NOT NULL,
+       local_name TEXT NOT NULL,
+       remote_name TEXT NOT NULL,
+       resolved INTEGER NOT NULL DEFAULT 0,
+       PRIMARY KEY (table_name, local_id, remote_id)
+     )`,
+  );
+  await db.execute(
+    `CREATE TABLE IF NOT EXISTS _sync_tombstone (
+       table_name TEXT NOT NULL,
+       primary_key TEXT NOT NULL,
+       deleted_at TEXT NOT NULL,
+       PRIMARY KEY (table_name, primary_key)
+     )`,
+  );
+  await db.execute(
+    `CREATE TABLE IF NOT EXISTS _sync_runtime (
+       key TEXT PRIMARY KEY,
+       value TEXT NOT NULL
+     )`,
+  );
+
+  for (const table of SYNC_TABLES) {
+    const tableInfo = await db.select<{ name: string; pk: number }>(`PRAGMA table_info(${table})`);
+    const columns = tableInfo.map(column => column.name);
+    if (!columns.includes("_sync_updated_at")) {
+      await db.execute(
+        `ALTER TABLE ${table}
+           ADD COLUMN _sync_updated_at TEXT NOT NULL DEFAULT '1970-01-01T00:00:00.000Z'`,
+      );
+    }
+    const primaryKeyColumns = tableInfo
+      .filter(column => column.pk > 0)
+      .sort((left, right) => left.pk - right.pk)
+      .map(column => `"${column.name.replace(/"/g, '""')}"`);
+    if (primaryKeyColumns.length === 0) {
+      throw new Error(`Sync requires a primary key on ${table}.`);
+    }
+    await db.execute(
+      `CREATE TRIGGER IF NOT EXISTS ${table}_sync_insert
+       AFTER INSERT ON ${table}
+       WHEN NOT EXISTS (
+         SELECT 1 FROM _sync_runtime WHERE key = 'merging' AND value = '1'
+       )
+       BEGIN
+         UPDATE ${table}
+            SET _sync_updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+          WHERE rowid = NEW.rowid;
+       END`,
+    );
+    await db.execute(
+      `CREATE TRIGGER IF NOT EXISTS ${table}_sync_update
+       AFTER UPDATE ON ${table}
+       WHEN NEW._sync_updated_at = OLD._sync_updated_at
+         AND NOT EXISTS (
+           SELECT 1 FROM _sync_runtime WHERE key = 'merging' AND value = '1'
+         )
+       BEGIN
+         UPDATE ${table}
+            SET _sync_updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+          WHERE rowid = NEW.rowid;
+       END`,
+    );
+    await db.execute(
+      `CREATE TRIGGER IF NOT EXISTS ${table}_sync_delete
+       AFTER DELETE ON ${table}
+       WHEN NOT EXISTS (
+         SELECT 1 FROM _sync_runtime WHERE key = 'merging' AND value = '1'
+       )
+       BEGIN
+         INSERT INTO _sync_tombstone (table_name, primary_key, deleted_at)
+         VALUES ('${table}', json_array(${primaryKeyColumns.map(column => `OLD.${column}`).join(', ')}),
+                 strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+         ON CONFLICT(table_name, primary_key)
+         DO UPDATE SET deleted_at = excluded.deleted_at;
+       END`,
+    );
+    const changedPrimaryKey = primaryKeyColumns
+      .map(column => `OLD.${column} IS NOT NEW.${column}`)
+      .join(' OR ');
+    await db.execute(
+      `CREATE TRIGGER IF NOT EXISTS ${table}_sync_key_update
+       AFTER UPDATE ON ${table}
+       WHEN (${changedPrimaryKey}) AND NOT EXISTS (
+         SELECT 1 FROM _sync_runtime WHERE key = 'merging' AND value = '1'
+       )
+       BEGIN
+         INSERT INTO _sync_tombstone (table_name, primary_key, deleted_at)
+         VALUES ('${table}', json_array(${primaryKeyColumns.map(column => `OLD.${column}`).join(', ')}),
+                 strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+         ON CONFLICT(table_name, primary_key)
+         DO UPDATE SET deleted_at = excluded.deleted_at;
+       END`,
+    );
+    await db.execute(
+      `CREATE TRIGGER IF NOT EXISTS ${table}_sync_reinsert
+       AFTER INSERT ON ${table}
+       WHEN NOT EXISTS (
+         SELECT 1 FROM _sync_runtime WHERE key = 'merging' AND value = '1'
+       )
+       BEGIN
+         DELETE FROM _sync_tombstone
+          WHERE table_name = '${table}'
+            AND primary_key = json_array(${primaryKeyColumns.map(column => `NEW.${column}`).join(', ')});
+       END`,
+    );
   }
 }

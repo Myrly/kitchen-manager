@@ -1,9 +1,11 @@
 import { db } from "../database/db.service";
+import { moveOrderedRecord } from "../database/order.service";
 
 export interface Serving {
   id: number;
   name: string;
   valid_days: string;
+  position: number;
   archived_at: string | null;
 }
 
@@ -18,7 +20,7 @@ export interface ServingPrice {
 class ServingService {
   async list(): Promise<(Serving & { current_price: number | null })[]> {
     const rows = await db.select<Serving>(
-      `SELECT * FROM serving WHERE archived_at IS NULL ORDER BY name`,
+      `SELECT * FROM serving WHERE archived_at IS NULL ORDER BY position, id`,
     );
     return Promise.all(rows.map(async r => ({
       ...r,
@@ -28,19 +30,26 @@ class ServingService {
 
   async create(name: string, price?: number, validDays?: string[]): Promise<number> {
     return db.withLock(async () => {
-      const row = await db.executeReturning<{ id: number }>(
-        `INSERT INTO serving (name, valid_days) VALUES ($1, $2) RETURNING id`,
-        [name, (validDays && validDays.length ? validDays : ['1','2','3','4','5']).join(',')],
+      const id = await db.nextId();
+      await db.execute(
+        `INSERT INTO serving (id, name, valid_days, position)
+         VALUES ($1, $2, $3, COALESCE((SELECT MAX(position) + 1 FROM serving), 0))`,
+        [id, name, (validDays && validDays.length ? validDays : ['1','2','3','4','5']).join(',')],
       );
-      const id = row!.id;   // guaranteed to be THIS serving's id
 
       if (price != null && !Number.isNaN(price)) {
+        const priceId = await db.nextId();
         await db.execute(
-          `INSERT INTO serving_price (serving_id, price, valid_from) VALUES ($1, $2, $3)`,
-          [id, price, new Date().toISOString().slice(0, 10)]);
+          `INSERT INTO serving_price (id, serving_id, price, valid_from) VALUES ($1, $2, $3, $4)`,
+          [priceId, id, price, new Date().toISOString().slice(0, 10)]);
       }
+
       return id;
     });
+  }
+
+  async move(id: number, direction: -1 | 1): Promise<void> {
+    await moveOrderedRecord("serving", id, direction);
   }
 
   async update(id: number, patch: { name?: string; price?: number; valid_days?: string[] }): Promise<void> {
@@ -56,7 +65,11 @@ class ServingService {
         if (current !== patch.price) {
           const today = new Date().toISOString().slice(0, 10);
           await db.execute(`UPDATE serving_price SET valid_to = $1 WHERE serving_id = $2 AND valid_to IS NULL`, [today, id]);
-          await db.execute(`INSERT INTO serving_price (serving_id, price, valid_from) VALUES ($1, $2, $3)`, [id, patch.price, today]);
+          const priceId = await db.nextId();
+          await db.execute(
+            `INSERT INTO serving_price (id, serving_id, price, valid_from) VALUES ($1, $2, $3, $4)`,
+            [priceId, id, patch.price, today],
+          );
         }
       }
     });
@@ -104,8 +117,8 @@ class ServingService {
       );
       // Open the new one
       await db.execute(
-        `INSERT INTO serving_price (serving_id, price, valid_from) VALUES ($1, $2, $3)`,
-        [servingId, newPrice, validFrom],
+        `INSERT INTO serving_price (id, serving_id, price, valid_from) VALUES ($1, $2, $3, $4)`,
+        [await db.nextId(), servingId, newPrice, validFrom],
       );
     });
   }

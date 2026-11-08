@@ -23,12 +23,12 @@ class MealTypeService {
 
   async create(name: string, color?: string): Promise<number> {
     return db.withLock(async () => {
+      const id = await db.nextId();
       await db.execute(
-        `INSERT INTO meal_type (name, color) VALUES ($1, $2)`,
-        [name, color ?? null],
+        `INSERT INTO meal_type (id, name, color) VALUES ($1, $2, $3)`,
+        [id, name, color ?? null],
       );
-      const row = await db.selectOne<{ id: number }>(`SELECT last_insert_rowid() AS id`);
-      return row!.id;
+      return id;
     });
   }
 

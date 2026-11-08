@@ -9,6 +9,12 @@ import './modal.component'
 export class EntityTableComponent extends BaseComponent {
   @property({ type: String }) type = '';
   @property({ type: String }) title = '';
+  @property({ type: Object, attribute: false }) groupBy?: {
+    key: string;
+    label: string;
+    labelKey?: string;
+    colorKey?: string;
+  };
 
   // Functions are OPTIONAL — missing one hides its control.
   @property({ type: Object, attribute: false }) list?: () => Promise<Record<string, unknown>[]>;
@@ -21,7 +27,6 @@ export class EntityTableComponent extends BaseComponent {
   @state() private loading = true;
   @state() private modalOpen = false;
   @state() private editing: Record<string, unknown> | null = null;
-  @state() private floating = false;
 
   private get fields(): FieldConfig[] {
     return (FIELD_SCHEMAS[this.type] ?? []).filter(f => !f.hideInTable);
@@ -36,19 +41,6 @@ export class EntityTableComponent extends BaseComponent {
     this.loading = true;
     this.rows = this.list ? await this.list() : [];
     this.loading = false;
-    requestAnimationFrame(() => this.measure());
-  }
-
-  private measure() {
-    // If the table's natural height exceeds the viewport area, float the button.
-    const wrap = this.shadowRoot ? this.renderRoot : this;
-    const el = (wrap as HTMLElement).querySelector('[data-table-wrap]') as HTMLElement | null;
-    if (!el) return;
-    const table = el.querySelector('table') as HTMLElement | null;
-    if (!table) return;
-    // enough space = table bottom + ~64px button fits without scrolling
-    const rect = table.getBoundingClientRect();
-    this.floating = rect.bottom + 64 > window.innerHeight;
   }
 
   private openCreate() { this.editing = null; this.modalOpen = true; }
@@ -72,12 +64,28 @@ export class EntityTableComponent extends BaseComponent {
     if (this.archive) { await this.archive(id); await this.refresh(); }
   }
 
+  private get rowGroups(): { label: string; color: string | null; rows: Record<string, unknown>[] }[] {
+    if (!this.groupBy) return [{ label: '', color: null, rows: this.rows }];
+    const groups = new Map<string, { label: string; color: string | null; rows: Record<string, unknown>[] }>();
+    for (const row of this.rows) {
+      const key = String(row[this.groupBy.key] ?? '—');
+      const group = groups.get(key) ?? {
+        label: String(row[this.groupBy.labelKey ?? this.groupBy.key] ?? '—'),
+        color: this.groupBy.colorKey ? String(row[this.groupBy.colorKey] ?? '') || null : null,
+        rows: [],
+      };
+      group.rows.push(row);
+      groups.set(key, group);
+    }
+    return [...groups.values()];
+  }
+
   override render() {
     return html`
       <div data-table-wrap class="relative">
-        <div class="bg-white rounded-xl border border-gray-200 overflow-hidden">
+        <div class="max-h-[calc(100vh-22rem)] min-h-48 overflow-auto rounded-xl border border-gray-200 bg-white">
           <table class="w-full">
-            <thead class="bg-gray-50 border-b border-gray-200">
+            <thead class="sticky top-0 z-10 border-b border-gray-200 bg-gray-50">
               <tr>
                 ${this.fields.map(f => html`
                   <th class="text-left px-6 py-3 text-xs font-medium text-gray-500 uppercase">${f.label}</th>`)}
@@ -87,18 +95,27 @@ export class EntityTableComponent extends BaseComponent {
             <tbody class="divide-y divide-gray-100">
               ${this.loading
                 ? html`<tr><td colspan=${this.fields.length + 1} class="px-6 py-8 text-center text-gray-400 text-sm">Loading…</td></tr>`
-                : this.rows.map(row => this.renderRow(row))}
+                : this.rowGroups.map(group => html`
+                  ${this.groupBy ? html`
+                    <tr class="bg-gray-100">
+                      <th colspan=${this.fields.length + 1}
+                          class="px-6 py-2 text-left text-xs font-semibold uppercase tracking-wide text-gray-600">
+                        <span class="inline-flex items-center gap-2">
+                          ${group.color ? html`<span class="h-3 w-3 rounded-full border border-gray-300"
+                                                        style="background:${group.color}"></span>` : nothing}
+                          ${this.groupBy.label} : ${group.label}
+                        </span>
+                      </th>
+                    </tr>` : nothing}
+                  ${group.rows.map(row => this.renderRow(row))}`)}
             </tbody>
           </table>
         </div>
 
-        ${this.create ? (this.floating
-          ? html`<button @click=${() => this.openCreate()}
-                  class="fixed bottom-6 right-6 z-40 w-12 h-12 rounded-full bg-slate-900 text-white text-2xl shadow-lg hover:bg-slate-700">+</button>`
-          : html`<div class="flex justify-end mt-3">
+        ${this.create ? html`<div class="flex justify-end mt-3">
                   <button @click=${() => this.openCreate()}
                           class="px-4 py-2 text-sm rounded-lg bg-slate-900 text-white hover:bg-slate-700 cursor-pointer">+ Ajouter</button>
-                </div>`)
+                </div>`
           : nothing}
       </div>
 

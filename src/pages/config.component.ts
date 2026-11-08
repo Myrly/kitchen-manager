@@ -1,22 +1,20 @@
 import { html } from "lit";
-import { state, customElement } from "lit/decorators.js";
+import { customElement } from "lit/decorators.js";
 import { BaseComponent } from "../core/base.component";
 import { Tab } from '../ui/core/tabs.component';
 import { allergenService } from "../services/config/allergen.service";
 import { mealTypeService } from "../services/config/meal-type.service";
 
-import '../ui/core/loader.component'
 import '../ui/core/tabs.component'
 import '../ui/core/table.component'
 import '../ui/core/toggle.component'
 import { siteService } from "../services/config/site.service";
 import { servingService } from "../services/config/serving.service";
 import { containerService } from "../services/config/container.service";
+import { culinaryGroupService } from "../services/config/culinary-group.service";
 
 @customElement('page-config')
 export class ConfigComponent extends BaseComponent {
-  @state() private loading: boolean = true;
-
   private tabs: Tab[] = [
     {
       title: 'Types de plat',
@@ -29,6 +27,19 @@ export class ConfigComponent extends BaseComponent {
           .edit=${(id: number, v: Record<string, unknown>) => mealTypeService.update(id, { name: String(v.name), color: v.color ? String(v.color) : undefined })}
           .move=${(id: number, dir: -1 | 1) => mealTypeService.move(id, dir)}
           .archive=${(id: number) => mealTypeService.archive(id)}>
+        </entity-table>`,
+    },
+    {
+      title: 'Catégories culinaires',
+      content: html`
+        <entity-table
+          type="culinary_group"
+          title="catégorie culinaire"
+          .list=${() => culinaryGroupService.list()}
+          .create=${(v: Record<string, unknown>) => culinaryGroupService.create(String(v.name))}
+          .edit=${(id: number, v: Record<string, unknown>) => culinaryGroupService.update(id, String(v.name))}
+          .move=${(id: number, dir: -1 | 1) => culinaryGroupService.move(id, dir)}
+          .archive=${(id: number) => culinaryGroupService.archive(id)}>
         </entity-table>`,
     },
     {
@@ -69,6 +80,7 @@ export class ConfigComponent extends BaseComponent {
             color: v.color ? String(v.color) : undefined,
             corresponding_fridge: v.corresponding_fridge ? String(v.corresponding_fridge) : undefined,
           })}
+          .move=${(id: number, dir: -1 | 1) => siteService.moveChain(id, dir)}
           .archive=${(id: number) => siteService.archiveChain(id)}>
         </entity-table>`,
     },
@@ -106,7 +118,8 @@ export class ConfigComponent extends BaseComponent {
               name: String(v.name),
               price: v.current_price != null && String(v.current_price) !== '' ? Number(v.current_price) : undefined,
               valid_days: (v.valid_days as string[]) ?? undefined,
-            })}
+          })}
+          .move=${(id: number, dir: -1 | 1) => servingService.move(id, dir)}
           .archive=${(id: number) => servingService.archive(id)}>
         </entity-table>`,
     },
@@ -117,6 +130,12 @@ export class ConfigComponent extends BaseComponent {
           type="site"
           title="site"
           .list=${() => siteService.list()}
+          .groupBy=${{
+            key: 'chain_id',
+            label: 'Liaison',
+            labelKey: 'chain_name',
+            colorKey: 'chain_color',
+          }}
           .create=${(v: Record<string, unknown>) => siteService.create({
             group: v.group ? String(v.group) : undefined,
             delivery: v.delivery ? String(v.delivery) : undefined,
@@ -133,6 +152,7 @@ export class ConfigComponent extends BaseComponent {
             weight_group_id: Number(v.weight_group_id),
             max_size: v.max_size as '1/1' | '1/2' | '1/3',
           })}
+          .move=${(id: number, dir: -1 | 1) => siteService.move(id, dir)}
           .archive=${(id: number) => siteService.archive(id)}>
         </entity-table>`,
     },
@@ -147,14 +167,12 @@ export class ConfigComponent extends BaseComponent {
             name: String(v.name),
             size: String(v.size),
             height: Number(v.height),
-            capacity: v.capacity != null && String(v.capacity) !== '' ? Number(v.capacity) : undefined,
             formula: v.formula != null && String(v.formula) !== '' ? Number(v.formula) : undefined,
           })}
           .edit=${(id: number, v: Record<string, unknown>) => containerService.update(id, {
             name: String(v.name),
             size: String(v.size),
             height: Number(v.height),
-            capacity: v.capacity != null && String(v.capacity) !== '' ? Number(v.capacity) : undefined,
             formula: v.formula != null && String(v.formula) !== '' ? Number(v.formula) : undefined,
           })}
           .archive=${(id: number) => containerService.archive(id)}>
@@ -162,13 +180,7 @@ export class ConfigComponent extends BaseComponent {
     },
   ];
 
-  override async connectedCallback(): Promise<void> {
-    super.connectedCallback();
-    this.loading = false;
-  }
-
   override render() {
-    if (this.loading) return html`<app-loader></app-loader>`;
     return html`
       <div class="h-full">
         <tabs-container .tabs=${this.tabs}></tabs-container>

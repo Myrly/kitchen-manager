@@ -5,17 +5,32 @@ import { BaseComponent } from "./core/base.component";
 import './core/router.component';
 import './pages/home.component';
 import './pages/config.component';
+import './pages/settings.component';
 import './pages/menus/menus.component'
 import './pages/meals/meals.component'
 import './nav/nav.component';
 import './ui/core/titlebar.component';
 import { renderIcons } from "./core/icons";
+import { syncService } from "./services/sync.service";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 
 
 @customElement('app-root')
 export class AppComponent extends BaseComponent {
 
   @state() private isSidebarOpen: boolean = true;
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    void syncService.start().catch(error => {
+      console.error('Unable to start synchronization:', error);
+    });
+  }
+
+  private async maximizeOnDoubleClick(event: MouseEvent): Promise<void> {
+    if (event.detail !== 2) return;
+    await getCurrentWindow().toggleMaximize();
+  }
 
   private toggleSidebar() {
     this.isSidebarOpen = !this.isSidebarOpen;
@@ -29,7 +44,8 @@ export class AppComponent extends BaseComponent {
     return html`
       <div class="flex h-screen bg-lime-900 rounded-2xl sidebar">
         ${this.isSidebarOpen ? html`<aside class="w-48 text-amber-50 flex flex-col">
-          <div class="p-6 border-b border-lime-700" data-tauri-drag-region>
+          <div class="p-6 border-b border-lime-700" data-tauri-drag-region
+               @dblclick=${(event: MouseEvent) => this.maximizeOnDoubleClick(event)}>
             <img data-tauri-drag-region src="../../icons/app-icon.png" alt="Logo">
           </div>
           <app-nav data-tauri-drag-region class="flex-1"></app-nav>

@@ -1,4 +1,5 @@
 import { db } from "../database/db.service";
+import { moveOrderedRecord } from "../database/order.service";
 
 export interface SiteChain {
   id: number;
@@ -6,6 +7,7 @@ export interface SiteChain {
   color: string | null;
   corresponding_fridge: string | null;
   archived_at: string | null;
+  position: number;
 }
 
 export interface WeightGroup {
@@ -24,7 +26,9 @@ export interface Site {
   weight_group_id: number;
   max_size: '1/1' | '1/2' | '1/3';
   archived_at: string | null;
+  position: number;
   chain_name?: string | null;
+  chain_color?: string | null;
   weight_group_name?: string | null;
 }
 
@@ -39,12 +43,13 @@ class SiteService {
     return db.select<Site>(
       `SELECT s.*,
               sc.name AS chain_name,
+              sc.color AS chain_color,
               wg.name AS weight_group_name
        FROM site s
        LEFT JOIN site_chain sc  ON sc.id = s.chain_id
        LEFT JOIN weight_group wg ON wg.id = s.weight_group_id
        WHERE s.archived_at IS NULL
-       ORDER BY s.place`,
+       ORDER BY sc.position, sc.id, s.position, s.id`,
     );
   }
 
@@ -62,15 +67,20 @@ class SiteService {
     place?: string;
   }): Promise<number> {
     return db.withLock(async () => {
+      const id = await db.nextId();
       await db.execute(
-        `INSERT INTO site ("group", delivery, place, chain_id, weight_group_id, max_size)
-         VALUES ($1, $2, $3, $4, $5, $6)`,
-        [input.group ?? null, input.delivery ?? null, input.place ?? null,
+        `INSERT INTO site (id, "group", delivery, place, chain_id, weight_group_id, max_size, position)
+         VALUES ($1, $2, $3, $4, $5, $6, $7,
+                 COALESCE((SELECT MAX(position) + 1 FROM site WHERE chain_id = $5), 0))`,
+        [id, input.group ?? null, input.delivery ?? null, input.place ?? null,
          input.chainId, input.weightGroupId, input.maxSize ?? '1/1'],
       );
-      const row = await db.selectOne<{ id: number }>(`SELECT last_insert_rowid() AS id`);
-      return row!.id;
+      return id;
     });
+  }
+
+  async move(id: number, direction: -1 | 1): Promise<void> {
+    await moveOrderedRecord("site", id, direction);
   }
 
   async update(
@@ -86,6 +96,11 @@ class SiteService {
              delivery = COALESCE($2, delivery),
              place = COALESCE($3, place),
              chain_id = COALESCE($4, chain_id),
+             position = CASE
+               WHEN $4 IS NOT NULL AND $4 <> chain_id
+                 THEN COALESCE((SELECT MAX(position) + 1 FROM site other WHERE other.chain_id = $4), 0)
+               ELSE position
+             END,
              weight_group_id = COALESCE($5, weight_group_id),
              max_size = COALESCE($6, max_size)
          WHERE id = $7`,
@@ -125,18 +140,25 @@ class SiteService {
   // ---- site_chain (nested reference list) -----------------------------
 
   async listChains(): Promise<SiteChain[]> {
-    return db.select<SiteChain>(`SELECT * FROM site_chain WHERE archived_at IS NULL ORDER BY name`);
+    return db.select<SiteChain>(
+      `SELECT * FROM site_chain WHERE archived_at IS NULL ORDER BY position, id`,
+    );
   }
 
   async createChain(name: string, color?: string, fridge?: string): Promise<number> {
     return db.withLock(async () => {
+      const id = await db.nextId();
       await db.execute(
-        `INSERT INTO site_chain (name, color, corresponding_fridge) VALUES ($1, $2, $3)`,
-        [name, color ?? null, fridge ?? null],
+        `INSERT INTO site_chain (id, name, color, corresponding_fridge, position)
+         VALUES ($1, $2, $3, $4, COALESCE((SELECT MAX(position) + 1 FROM site_chain), 0))`,
+        [id, name, color ?? null, fridge ?? null],
       );
-      const row = await db.selectOne<{ id: number }>(`SELECT last_insert_rowid() AS id`);
-      return row!.id;
+      return id;
     });
+  }
+
+  async moveChain(id: number, direction: -1 | 1): Promise<void> {
+    await moveOrderedRecord("site_chain", id, direction);
   }
 
   async updateChain(
@@ -169,9 +191,12 @@ class SiteService {
 
   async createWeightGroup(name: string, multiplier: number): Promise<number> {
     return db.withLock(async () => {
-      await db.execute(`INSERT INTO weight_group (name, multiplier) VALUES ($1, $2)`, [name, multiplier]);
-      const row = await db.selectOne<{ id: number }>(`SELECT last_insert_rowid() AS id`);
-      return row!.id;
+      const id = await db.nextId();
+      await db.execute(
+        `INSERT INTO weight_group (id, name, multiplier) VALUES ($1, $2, $3)`,
+        [id, name, multiplier],
+      );
+      return id;
     });
   }
 

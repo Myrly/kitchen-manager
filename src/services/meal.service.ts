@@ -4,8 +4,10 @@ export interface MealRow {
   id: number;
   name: string;
   meal_type_id: number;
+  culinary_group_id: number | null;
   type_name: string | null;
   type_color: string | null;
+  culinary_group_name: string | null;
   delivery_height: number;
   family: string | null;
   // latest feedback (from most recent menu_meal)
@@ -21,9 +23,10 @@ export interface MealRow {
 class MealService {
   async list(): Promise<MealRow[]> {
     return db.select<MealRow>(
-      `SELECT m.id, m.name, m.meal_type_id, m.delivery_height, m.family,
+      `SELECT m.id, m.name, m.meal_type_id, m.culinary_group_id, m.delivery_height, m.family,
               mt.name  AS type_name,
               mt.color AS type_color,
+              cg.name AS culinary_group_name,
               (SELECT taste_rating    FROM menu_meal mm WHERE mm.meal_id = m.id
                  ORDER BY mm.id DESC LIMIT 1) AS taste_rating,
               (SELECT comeback_level  FROM menu_meal mm WHERE mm.meal_id = m.id
@@ -35,18 +38,21 @@ class MealService {
                 WHERE mm.meal_id = m.id AND mn.date >= date('now')) AS upcoming
        FROM meal m
        LEFT JOIN meal_type mt ON mt.id = m.meal_type_id
+       LEFT JOIN culinary_group cg ON cg.id = m.culinary_group_id
        WHERE m.archived_at IS NULL
-       ORDER BY m.name`,
+       ORDER BY cg.position, cg.id, m.name`,
     );
   }
 
   async listArchived(): Promise<MealRow[]> {
     return db.select<MealRow>(
-      `SELECT m.id, m.name, m.meal_type_id, m.delivery_height, m.archived_at,
+      `SELECT m.id, m.name, m.meal_type_id, m.culinary_group_id, m.delivery_height, m.archived_at,
               mt.name  AS type_name,
-              mt.color AS type_color
+              mt.color AS type_color,
+              cg.name AS culinary_group_name
        FROM meal m
        LEFT JOIN meal_type mt ON mt.id = m.meal_type_id
+       LEFT JOIN culinary_group cg ON cg.id = m.culinary_group_id
        WHERE m.archived_at IS NOT NULL
        ORDER BY m.archived_at DESC`,
     );
@@ -77,13 +83,16 @@ class MealService {
   }
 
   async create(input: {
-    name: string; mealTypeId: number; deliveryHeight: number; family?: string | null;
+    name: string; mealTypeId: number; deliveryHeight: number;
+    culinaryGroupId?: number | null; family?: string | null;
   }): Promise<number> {
     return db.withLock(async () => {
+      const id = await db.nextId();
       const row = await db.executeReturning<{ id: number }>(
-        `INSERT INTO meal (name, meal_type_id, delivery_height, family)
-          VALUES ($1, $2, $3, $4) RETURNING id`,
-        [input.name, input.mealTypeId, input.deliveryHeight, input.family?.trim() || null],
+        `INSERT INTO meal (id, name, meal_type_id, culinary_group_id, delivery_height, family)
+          VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+        [id, input.name, input.mealTypeId, input.culinaryGroupId ?? null,
+          input.deliveryHeight, input.family?.trim() || null],
       );
       if (!row) throw new Error('meal: insert failed');
       return row.id;
@@ -175,6 +184,11 @@ class MealService {
     const value = family?.trim() || null;
     await db.withLock(() =>
       db.execute(`UPDATE meal SET family = $1 WHERE id = $2`, [value, id]));
+  }
+
+  async setCulinaryGroup(id: number, groupId: number | null): Promise<void> {
+    await db.withLock(() =>
+      db.execute(`UPDATE meal SET culinary_group_id = $1 WHERE id = $2`, [groupId, id]));
   }
 
 }

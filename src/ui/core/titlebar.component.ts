@@ -14,6 +14,11 @@ const TITLE_BAR_ICONS: TitlebarIcon[] = [
 @customElement("app-titlebar")
 export class TitlebarComponent extends BaseComponent {
 
+  private async maximizeOnDoubleClick(event: MouseEvent): Promise<void> {
+    if (event.detail !== 2 || (event.target as HTMLElement).closest('button')) return;
+    await APP_WINDOW.toggleMaximize();
+  }
+
   override updated() {
     TITLE_BAR_ICONS.forEach(icon => {
       document.getElementById(icon.id)?.addEventListener('click', icon.click);
@@ -22,7 +27,8 @@ export class TitlebarComponent extends BaseComponent {
 
   override render() {
     return html`
-      <div class="h-8 w-full bg-lime-900 rounded-2xl">
+      <div class="h-8 w-full bg-lime-900 rounded-2xl" data-tauri-drag-region
+           @dblclick=${(event: MouseEvent) => this.maximizeOnDoubleClick(event)}>
         <div data-tauri-drag-region class="w-full h-full flex justify-end items-center text-amber-50">
           ${TITLE_BAR_ICONS.map(icon => {
             return html`

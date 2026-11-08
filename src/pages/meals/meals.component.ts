@@ -2,6 +2,7 @@ import { html, nothing } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
 import { BaseComponent } from '../../core/base.component';
 import { mealService, type MealRow } from '../../services/meal.service';
+import { culinaryGroupService, type CulinaryGroup } from '../../services/config/culinary-group.service';
 import { TASTE_LABEL, COMEBACK_LABEL, DIFFICULTY_LABEL } from '../../types/enums';
 import '../../ui/core/loader.component';
 import '../../ui/core/modal.component';
@@ -18,9 +19,11 @@ export class MealsComponent extends BaseComponent {
   @state() private confirmArchive: MealRow | null = null;
   @state() private familyFor: MealRow | null = null;
   @state() private familyOptions: { name: string; meals: number }[] = [];
+  @state() private culinaryGroups: CulinaryGroup[] = [];
   @state() private familyDraft = '';
   @state() private rulesToken = 0;
   @state() private creating = false;
+  @state() private openCulinaryPickerId: number | null = null;
 
   // A getter, not a field: Tab.content is a TemplateResult, so a field would be
   // built once at construction and never see this.all again.
@@ -41,7 +44,23 @@ export class MealsComponent extends BaseComponent {
     return this.all.filter(m =>
       m.name.toLowerCase().includes(q)
       || (m.type_name ?? '').toLowerCase().includes(q)
+      || (m.culinary_group_name ?? '').toLowerCase().includes(q)
       || (m.family ?? '').toLowerCase().includes(q));
+  }
+
+  private get groupedMeals(): { id: string; name: string; meals: MealRow[] }[] {
+    const groups = new Map<string, { id: string; name: string; meals: MealRow[] }>();
+    for (const meal of this.filtered) {
+      const id = meal.culinary_group_id == null ? '' : String(meal.culinary_group_id);
+      const group = groups.get(id) ?? {
+        id,
+        name: meal.culinary_group_name ?? 'Sans catégorie culinaire',
+        meals: [],
+      };
+      group.meals.push(meal);
+      groups.set(id, group);
+    }
+    return [...groups.values()];
   }
 
   private get filteredArchived(): MealRow[] {
@@ -58,14 +77,16 @@ export class MealsComponent extends BaseComponent {
 
   private async load() {
     this.loading = true;
-    const [active, archived, families] = await Promise.all([
+    const [active, archived, families, culinaryGroups] = await Promise.all([
       mealService.list(),
       mealService.listArchived(),
       mealService.listFamilies(),
+      culinaryGroupService.list(),
     ]);
     this.all = active;
     this.archived = archived;
     this.familyOptions = families;
+    this.culinaryGroups = culinaryGroups;
     this.loading = false;
   }
 
@@ -75,6 +96,7 @@ export class MealsComponent extends BaseComponent {
     await mealService.create({
       name,
       mealTypeId: Number(values.meal_type_id),
+      culinaryGroupId: values.culinary_group_id ? Number(values.culinary_group_id) : null,
       deliveryHeight: Number(values.delivery_height) || 5,
     });
     this.creating = false;
@@ -104,6 +126,36 @@ export class MealsComponent extends BaseComponent {
   private async restore(row: MealRow) {
     await mealService.unarchive(row.id);
     await this.load();
+  }
+
+  private async setCulinaryGroup(meal: MealRow, value: string): Promise<void> {
+    await mealService.setCulinaryGroup(meal.id, value ? Number(value) : null);
+    this.openCulinaryPickerId = null;
+    await this.load();
+  }
+
+  private outsideCulinaryPicker = (event: MouseEvent) => {
+    const insidePicker = event.composedPath().some(
+      target => target instanceof HTMLElement && target.hasAttribute('data-culinary-picker'),
+    );
+    if (!insidePicker) {
+      this.openCulinaryPickerId = null;
+      document.removeEventListener('click', this.outsideCulinaryPicker, true);
+    }
+  };
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    document.removeEventListener('click', this.outsideCulinaryPicker, true);
+  }
+
+  private toggleCulinaryPicker(mealId: number): void {
+    this.openCulinaryPickerId = this.openCulinaryPickerId === mealId ? null : mealId;
+    if (this.openCulinaryPickerId === null) {
+      document.removeEventListener('click', this.outsideCulinaryPicker, true);
+    } else {
+      document.addEventListener('click', this.outsideCulinaryPicker, true);
+    }
   }
 
   private badge(label: string | null, map: Record<string, string>) {
@@ -153,12 +205,13 @@ export class MealsComponent extends BaseComponent {
           </button>
         </div>
 
-        <div class="rounded-xl border border-gray-200 overflow-hidden">
-          <table class="w-full">
+        <div class="rounded-xl border border-gray-200">
+          <table class="w-full rounded-xl">
             <thead class="bg-gray-50 border-b border-gray-200">
               <tr>
                 <th class="text-left px-6 py-3 text-xs font-medium text-gray-500 uppercase">Nom</th>
                 <th class="text-left px-6 py-3 text-xs font-medium text-gray-500 uppercase">Type</th>
+                <th class="text-left px-6 py-3 text-xs font-medium text-gray-500 uppercase">Catégorie culinaire</th>
                 <th class="text-left px-6 py-3 text-xs font-medium text-gray-500 uppercase">Famille</th>
                 <th class="text-left px-6 py-3 text-xs font-medium text-gray-500 uppercase">Hauteur</th>
                 <th class="text-left px-6 py-3 text-xs font-medium text-gray-500 uppercase">Dernier retour</th>
@@ -166,12 +219,42 @@ export class MealsComponent extends BaseComponent {
               </tr>
             </thead>
             <tbody class="divide-y divide-gray-100">
-              ${this.filtered.map(m => html`
+              ${this.groupedMeals.map(group => html`
+                <tr class="bg-gray-100">
+                  <th colspan="7" class="px-6 py-2 text-left text-xs font-semibold uppercase tracking-wide text-gray-600">
+                    ${group.name}
+                  </th>
+                </tr>
+                ${group.meals.map(m => html`
                 <tr class="hover:bg-gray-50"
                     style=${m.type_color ? `background:${m.type_color}14` : ''}>
                   <td class="px-6 py-3 text-sm font-medium text-gray-900">${m.name}</td>
                   <td class="px-6 py-3 text-sm text-gray-600">${m.type_name ?? '—'}</td>
 
+                  <td class="px-6 py-3 text-sm">
+                    <div class="relative inline-block" data-culinary-picker>
+                      <button @click=${() => this.toggleCulinaryPicker(m.id)}
+                              aria-label="Catégorie culinaire de ${m.name}"
+                              aria-expanded=${this.openCulinaryPickerId === m.id}
+                              class="min-w-40 flex items-center justify-between gap-3 rounded-lg border border-gray-200 bg-white px-3 py-2 text-left text-xs hover:bg-gray-50 cursor-pointer">
+                        <span class="truncate">${m.culinary_group_name ?? 'Sans catégorie'}</span>
+                        <i con="chevron-down" class="h-3 w-3 shrink-0"></i>
+                      </button>
+                      ${this.openCulinaryPickerId === m.id ? html`
+                        <div class="absolute left-0 top-full z-30 mt-1 min-w-48 max-h-64 overflow-y-auto rounded-lg border border-gray-200 bg-white p-2 shadow-lg">
+                          <button @click=${() => this.setCulinaryGroup(m, '')}
+                                  class="w-full rounded px-2 py-1.5 text-left text-sm hover:bg-gray-50 cursor-pointer">
+                            Sans catégorie
+                          </button>
+                          ${this.culinaryGroups.map(group => html`
+                            <button @click=${() => this.setCulinaryGroup(m, String(group.id))}
+                                    class="w-full rounded px-2 py-1.5 text-left text-sm hover:bg-gray-50 cursor-pointer
+                                           ${String(m.culinary_group_id) === String(group.id) ? 'bg-gray-100 font-medium' : ''}">
+                              ${group.name}
+                            </button>`)}
+                        </div>` : nothing}
+                    </div>
+                  </td>
                   <td class="px-6 py-3 text-sm">
                     <button @click=${() => this.openFamily(m)}
                             class="text-xs px-2 py-0.5 rounded-full border cursor-pointer
@@ -199,9 +282,10 @@ export class MealsComponent extends BaseComponent {
                       </button>
                     </div>
                   </td>
-                </tr>`)}
+                </tr>`) }
+              `)}
               ${this.filtered.length === 0 ? html`
-                <tr><td colspan="6" class="px-6 py-8 text-center text-gray-400 text-sm">Aucun plat</td></tr>` : nothing}
+                <tr><td colspan="7" class="px-6 py-8 text-center text-gray-400 text-sm">Aucun plat</td></tr>` : nothing}
             </tbody>
           </table>
         </div>

@@ -1,10 +1,9 @@
 import { html, nothing } from 'lit';
-import { customElement, state } from 'lit/decorators.js';
+import { customElement, property, state } from 'lit/decorators.js';
 import { BaseComponent } from '../../core/base.component';
 import { rotationService, type DueMeal } from '../../services/rotation.service';
 import { mealService } from '../../services/meal.service';
-import { weekDates, mondayOfWeek } from '../../core/dates';
-import { DAY_LABEL } from '../../types/enums';
+import { weekDates, mondayOfWeek, formatFrenchDate } from '../../core/dates';
 import '../../ui/core/modal.component';
 
 const NEW = '__new__';
@@ -13,6 +12,7 @@ const NEW = '__new__';
 export class DueMealsComponent extends BaseComponent {
   @state() private slots: DueMeal[] = [];
   @state() private anchor = new Date();
+  @property({ type: Array, attribute: false }) selectedServingIds: number[] = [];
   @state() private creating: DueMeal | null = null;
   @state() private newMeal: Record<string, unknown> = {};
   // per-slot draft: rotation_id → { date, mealId }
@@ -20,29 +20,40 @@ export class DueMealsComponent extends BaseComponent {
 
   private get weekDays(): string[] { return weekDates(mondayOfWeek(this.anchor)); }
   private get weekEnd(): string { return this.weekDays[6]; }
+  private availableDays(slot: DueMeal): string[] {
+    const valid = new Set(slot.serving_valid_days.split(',').map(Number));
+    return this.weekDays.filter(day => valid.has(new Date(`${day}T00:00:00Z`).getUTCDay() || 7));
+  }
 
   override async updated(changed: Map<string, unknown>) {
-    if (changed.has('anchor')) await this.load();
+    if (changed.has('anchor') || changed.has('selectedServingIds')) await this.load();
   }
   override async connectedCallback() { super.connectedCallback(); await this.load(); }
 
   private async load() {
-    this.slots = await rotationService.dueSlots(this.weekEnd);
-    // seed drafts: date = next_due clamped to this week, meal = first candidate
+    const slots = await rotationService.dueSlots(this.weekEnd);
+    this.slots = slots.filter(slot => this.selectedServingIds.includes(slot.serving_id));
     for (const s of this.slots) {
       if (!this.draft.has(s.rotation_id)) {
-        const date = this.weekDays.includes(s.next_due ?? '') ? s.next_due! : this.weekDays[0];
+        const available = this.availableDays(s);
+        const date = available.includes(s.next_due) ? s.next_due : available[0];
+        if (!date) continue;
         this.draft.set(s.rotation_id, { date, mealId: s.candidates[0].meal_id });
       }
     }
     this.requestUpdate();
   }
 
-  private place(rotationId: number, servingId: number) {
+  private place(rotationId: number) {
     const d = this.draft.get(rotationId);
     if (!d) return;
     this.dispatchEvent(new CustomEvent('place-due-meal', {
-      bubbles: true, composed: true, detail: { date: d.date, mealId: d.mealId },
+      bubbles: true, composed: true,
+      detail: {
+        date: d.date,
+        mealId: d.mealId,
+        servingId: this.slots.find(s => s.rotation_id === rotationId)!.serving_id,
+      },
     }));
     this.draft.delete(rotationId);
   }
@@ -79,7 +90,11 @@ export class DueMealsComponent extends BaseComponent {
     // (it owns servingId) and adds the meal.
     this.dispatchEvent(new CustomEvent('place-due-meal', {
       bubbles: true, composed: true,
-      detail: { date: d?.date ?? this.weekDays[0], mealId: id },
+      detail: {
+        date: d?.date ?? this.weekDays[0],
+        mealId: id,
+        servingId: s.serving_id,
+      },
     }));
   }
 
@@ -104,19 +119,21 @@ export class DueMealsComponent extends BaseComponent {
                     tous les ${s.frequency}j
                   </span>`}
               </div>
+              <div class="text-xs text-gray-500">${s.serving_name}</div>
 
               <div class="text-xs text-gray-400">
-                ${s.last_used ? `Placé le ${s.last_used} · prochain ${s.next_due}`
-                              : `Jamais placé · prochain ${s.next_due}`}
+                ${s.last_used
+                  ? `Placé le ${formatFrenchDate(s.last_used)} · prochain ${formatFrenchDate(s.next_due)}`
+                  : `Jamais placé · prochain ${formatFrenchDate(s.next_due)}`}
               </div>
 
               <!-- day picker -->
               <select .value=${d.date}
                       @change=${(e: Event) => { d.date = (e.target as HTMLSelectElement).value; this.requestUpdate(); }}
                       class="w-full px-2 py-1 text-sm rounded border border-gray-200">
-                ${this.weekDays.map(day => html`
+                ${this.availableDays(s).map(day => html`
                   <option value=${day} ?selected=${day === d.date}>
-                    ${DAY_LABEL[new Date(day + 'T00:00:00Z').getUTCDay() || 7]} ${day.slice(5)}
+                    ${formatFrenchDate(day)}
                   </option>`)}
               </select>
 
@@ -134,7 +151,7 @@ export class DueMealsComponent extends BaseComponent {
                   <option value=${NEW}>+ Nouveau « ${s.family} »…</option>` : nothing}
               </select>
 
-              <button @click=${() => this.place(s.rotation_id, 0)}
+              <button @click=${() => this.place(s.rotation_id)}
                       class="w-full text-sm px-2 py-1.5 rounded bg-slate-900 text-white cursor-pointer">
                 Placer
               </button>

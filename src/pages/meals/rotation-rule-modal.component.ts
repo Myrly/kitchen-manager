@@ -3,6 +3,7 @@ import { customElement, property, state } from 'lit/decorators.js';
 import { BaseComponent } from '../../core/base.component';
 import { mealService, type MealRow } from '../../services/meal.service';
 import { rotationService } from '../../services/rotation.service';
+import { servingService, type Serving } from '../../services/config/serving.service';
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
@@ -17,6 +18,8 @@ export class RotationRuleModalComponent extends BaseComponent {
   @state() private unit: 'days' | 'weeks' = 'weeks';
   @state() private anchor = todayIso();
   @state() private members: MealRow[] = [];
+  @state() private servings: Serving[] = [];
+  @state() private servingId = 0;
   @state() private saving = false;
 
   private get frequency() { return this.unit === 'weeks' ? this.every * 7 : this.every; }
@@ -32,10 +35,12 @@ export class RotationRuleModalComponent extends BaseComponent {
     this.unit = 'weeks';
     this.anchor = todayIso();
     this.members = [];
-    [this.stems, this.families] = await Promise.all([
+    [this.stems, this.families, this.servings] = await Promise.all([
       mealService.nameStems(),
       mealService.listFamilies(),
+      servingService.list(),
     ]);
+    this.servingId = this.servings[0]?.id ?? 0;
   }
 
   private async preview() {
@@ -59,6 +64,7 @@ export class RotationRuleModalComponent extends BaseComponent {
       const stamped = await mealService.assignFamily(name);
       await rotationService.createRule({
         name, family: name, frequency: this.frequency, anchorDate: this.anchor,
+        servingId: this.servingId,
       });
       this.dispatchEvent(new CustomEvent('rule-saved', {
         bubbles: true, composed: true,
@@ -88,6 +94,16 @@ export class RotationRuleModalComponent extends BaseComponent {
         <div class="relative bg-white rounded-2xl shadow-xl w-full max-w-md mx-4 p-6 space-y-4 max-h-[85vh] overflow-y-auto">
           <h3 class="text-lg font-semibold">Nouvelle règle de rotation</h3>
 
+          <label class="block space-y-1">
+            <span class="text-sm text-gray-600">Service concerné</span>
+            <select .value=${String(this.servingId)}
+                    @change=${(event: Event) => (this.servingId = Number((event.target as HTMLSelectElement).value))}
+                    class="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm">
+              ${this.servings.map(serving => html`
+                <option value=${serving.id}>${serving.name}</option>`)}
+            </select>
+          </label>
+
           <!-- 1 · which family -->
           <div class="space-y-2">
             <span class="text-sm text-gray-600">Famille de plats</span>
@@ -110,7 +126,7 @@ export class RotationRuleModalComponent extends BaseComponent {
 
             ${this.stems.length ? html`
               <div class="text-xs text-gray-400">
-                Prénoms partagés détectés :
+                Plats similaires détectés :
                 ${this.stems.slice(0, 8).map(s => html`
                   <button type="button" @click=${() => this.setFamily(s.label)}
                           class="underline cursor-pointer hover:text-gray-700 mr-2">
@@ -173,7 +189,7 @@ export class RotationRuleModalComponent extends BaseComponent {
           <div class="flex justify-end gap-2 pt-1">
             <button @click=${() => this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }))}
                     class="px-4 py-2 text-sm rounded-lg text-gray-600 hover:bg-gray-100 cursor-pointer">Annuler</button>
-            <button @click=${() => this.save()} ?disabled=${!name || this.saving}
+            <button @click=${() => this.save()} ?disabled=${!name || !this.servingId || this.saving}
                     class="px-4 py-2 text-sm rounded-lg bg-slate-900 text-white hover:bg-slate-700 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
               Créer la règle
             </button>
