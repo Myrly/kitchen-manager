@@ -23,6 +23,8 @@
     "store:allow-save",
     "store:allow-load",
     "store:allow-get",
-    "store:allow-set"
+    "store:allow-set",
+    "dialog:allow-save",
+    "dialog:allow-open"
   ]
 }

@@ -1,9 +1,11 @@
 import { db } from "../database/db.service";
+import { moveOrderedRecord } from "../database/order.service";
 
 export interface Serving {
   id: number;
   name: string;
   valid_days: string;
+  position: number;
   archived_at: string | null;
 }
 
@@ -18,7 +20,7 @@ export interface ServingPrice {
 class ServingService {
   async list(): Promise<(Serving & { current_price: number | null })[]> {
     const rows = await db.select<Serving>(
-      `SELECT * FROM serving WHERE archived_at IS NULL ORDER BY name`,
+      `SELECT * FROM serving WHERE archived_at IS NULL ORDER BY position, id`,
     );
     return Promise.all(rows.map(async r => ({
       ...r,
@@ -30,7 +32,8 @@ class ServingService {
     return db.withLock(async () => {
       const id = await db.nextId();
       await db.execute(
-        `INSERT INTO serving (id, name, valid_days) VALUES ($1, $2, $3)`,
+        `INSERT INTO serving (id, name, valid_days, position)
+         VALUES ($1, $2, $3, COALESCE((SELECT MAX(position) + 1 FROM serving), 0))`,
         [id, name, (validDays && validDays.length ? validDays : ['1','2','3','4','5']).join(',')],
       );
 
@@ -40,8 +43,13 @@ class ServingService {
           `INSERT INTO serving_price (id, serving_id, price, valid_from) VALUES ($1, $2, $3, $4)`,
           [priceId, id, price, new Date().toISOString().slice(0, 10)]);
       }
+
       return id;
     });
+  }
+
+  async move(id: number, direction: -1 | 1): Promise<void> {
+    await moveOrderedRecord("serving", id, direction);
   }
 
   async update(id: number, patch: { name?: string; price?: number; valid_days?: string[] }): Promise<void> {

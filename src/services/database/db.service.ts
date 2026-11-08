@@ -3,8 +3,7 @@ import { pathService } from "./path.service";
 import { runMigrations } from "./migrations";
 import { getDeviceId } from "../device.service";
 import { invoke } from "@tauri-apps/api/core";
-
-const ID_SEQUENCE_LIMIT = 1_000_000;
+import { settingsService } from "../settings.service";
 
 function getCreatorId(deviceId: string): number {
   let hash = 0x811c9dc5;
@@ -33,26 +32,20 @@ class DBService {
     await this.db.execute('PRAGMA foreign_keys = ON;')
 
     await runMigrations();
+    const legacySettings = await this.db.select<{ key: string; value: string }[]>(
+      "SELECT key, value FROM app_setting",
+    );
+    await settingsService.migrateLegacySettings(legacySettings);
     this.creatorId = getCreatorId(await getDeviceId());
-    await invoke("sync_ensure_ids");
+    const sequence = await invoke<number>("sync_ensure_ids");
+    await settingsService.ensureIdSequence(this.creatorId, sequence);
+    await this.db.execute("DELETE FROM app_setting");
     this._initialized = true;
   }
 
   async nextId(): Promise<number> {
     if (this.creatorId == null) throw new Error("Database identity is not initialized.");
-    const key = `id_sequence_${this.creatorId}`;
-    const row = await this.executeReturning<{ value: string }>(
-      `INSERT INTO app_setting (key, value) VALUES ($1, '1')
-       ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1
-       RETURNING value`,
-      [key],
-    );
-    if (!row) throw new Error("Could not allocate a database id.");
-    const sequence = Number(row.value);
-    if (!Number.isSafeInteger(sequence) || sequence >= ID_SEQUENCE_LIMIT) {
-      throw new Error("Database id sequence limit reached for this device.");
-    }
-    return this.creatorId * ID_SEQUENCE_LIMIT + sequence;
+    return settingsService.nextId(this.creatorId);
   }
 
   async relocate(): Promise<void> {

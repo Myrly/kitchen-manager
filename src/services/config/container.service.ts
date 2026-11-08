@@ -5,7 +5,6 @@ export interface Container {
   name: string;
   size: string;     // '1/1' | '1/2' | '1/3'
   height: number;   // 5 | 10 | ...
-  capacity: number | null;
   formula: number | null;
   picture: string | null;
   archived_at: string | null;
@@ -27,15 +26,14 @@ class ContainerService {
 
   async create(input: {
     name: string; size: string; height: number;
-    capacity?: number; formula?: number; picture?: string;
+    formula?: number; picture?: string;
   }): Promise<number> {
     return db.withLock(async () => {
       const id = await db.nextId();
       await db.execute(
-        `INSERT INTO container (id, name, size, height, capacity, formula, picture)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [id, input.name, input.size, input.height, input.capacity ?? null,
-         input.formula ?? null, input.picture ?? null],
+        `INSERT INTO container (id, name, size, height, formula, picture)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [id, input.name, input.size, input.height, input.formula ?? null, input.picture ?? null],
       );
       return id;
     });
@@ -43,7 +41,7 @@ class ContainerService {
 
   async update(
     id: number,
-    patch: Partial<Pick<Container, 'name' | 'size' | 'height' | 'capacity' | 'formula' | 'picture'>>,
+    patch: Partial<Pick<Container, 'name' | 'size' | 'height' | 'formula' | 'picture'>>,
   ): Promise<void> {
     await db.withLock(() =>
       db.execute(
@@ -51,12 +49,11 @@ class ContainerService {
          SET name      = COALESCE($1, name),
              size      = COALESCE($2, size),
              height    = COALESCE($3, height),
-             capacity  = COALESCE($4, capacity),
-             formula   = COALESCE($5, formula),
-             picture   = COALESCE($6, picture)
-         WHERE id = $7`,
+             formula   = COALESCE($4, formula),
+             picture   = COALESCE($5, picture)
+         WHERE id = $6`,
         [patch.name ?? null, patch.size ?? null, patch.height ?? null,
-         patch.capacity ?? null, patch.formula ?? null, patch.picture ?? null, id],
+         patch.formula ?? null, patch.picture ?? null, id],
       ),
     );
   }

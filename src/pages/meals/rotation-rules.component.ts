@@ -2,6 +2,7 @@ import { html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { BaseComponent } from '../../core/base.component';
 import { rotationService, type RotationRule } from '../../services/rotation.service';
+import { formatFrenchDate } from '../../core/dates';
 import './rotation-rule-modal.component';
 
 @customElement('rotation-rules')
@@ -43,7 +44,7 @@ export class RotationRulesComponent extends BaseComponent {
   }
 
   private fmt(iso: string) {
-    return new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' }).format(new Date(iso + 'T00:00:00Z'));
+    return formatFrenchDate(iso);
   }
 
   override render() {
@@ -71,7 +72,6 @@ export class RotationRulesComponent extends BaseComponent {
                   <div class="bg-white rounded-xl border border-gray-200 p-3 space-y-1.5 ${r.active ? '' : 'opacity-60'}">
                     <div class="flex items-center gap-2">
                       <span class="text-sm font-semibold text-gray-900 truncate">${r.name}</span>
-                      ${r.family ? html`<span class="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600 shrink-0">famille</span>` : nothing}
                       <button @click=${() => this.toggle(r)} title=${r.active ? 'Suspendre' : 'Réactiver'}
                               class="ml-auto shrink-0 cursor-pointer ${r.active ? 'text-green-600' : 'text-gray-300'}">
                         <i con=${r.active ? 'toggle-right' : 'toggle-left'} class="w-5 h-5"></i>
@@ -82,7 +82,7 @@ export class RotationRulesComponent extends BaseComponent {
                       </button>
                     </div>
 
-                    <div class="text-xs text-gray-500">${this.freq(r.frequency)}</div>
+                    <div class="text-xs text-gray-500">${r.serving_name} · ${this.freq(r.frequency)}</div>
                     <div class="text-xs text-gray-500">
                       ${r.candidates} plat${r.candidates > 1 ? 's' : ''} ·
                       ${r.last_used ? `dernier ${this.fmt(r.last_used)}` : 'jamais placé'} ·

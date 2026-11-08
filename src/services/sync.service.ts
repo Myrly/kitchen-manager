@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { settingsService } from "./settings.service";
 
 export interface SyncConflict {
   table_name: string;
@@ -23,28 +24,51 @@ class SyncService {
   private listeners = new Set<StatusListener>();
   private unlisten: UnlistenFn | null = null;
   private running = false;
+  private timer: number | null = null;
+  private currentStatus: SyncStatus = {
+    status: "idle",
+    message: "Synchronisation non démarrée.",
+  };
 
   async start(): Promise<void> {
     if (this.unlisten) return;
     this.unlisten = await listen<SyncStatus>("sync-status", event => {
       this.notify(event.payload);
+      if (event.payload.status === "synced") {
+        void this.recordSync().catch(error => {
+          this.notify({
+            status: "error",
+            message: error instanceof Error ? error.message : String(error),
+          });
+        });
+      }
     });
-    window.setTimeout(() => void this.syncNow(false), 3000);
-    window.setInterval(() => {
-      void this.syncNow(false);
-    }, 5 * 60 * 1000);
+    this.schedule(3000);
+  }
+
+  async setFrequency(minutes: number): Promise<void> {
+    await settingsService.setSyncIntervalMinutes(minutes);
+    this.schedule(minutes * 60 * 1000);
+  }
+
+  getLastSync(): Promise<string | null> {
+    return settingsService.getLastSync();
   }
 
   subscribe(listener: StatusListener): () => void {
     this.listeners.add(listener);
+    listener(this.currentStatus);
     return () => this.listeners.delete(listener);
   }
 
-  async syncNow(force = true): Promise<void> {
-    if (this.running) return;
+  async syncNow(): Promise<void> {
+    if (this.running) {
+      await this.schedule();
+      return;
+    }
     this.running = true;
     try {
-      await invoke("sync_now", { force });
+      await invoke("sync_now");
     } catch (error) {
       this.notify({
         status: "error",
@@ -52,6 +76,7 @@ class SyncService {
       });
     } finally {
       this.running = false;
+      await this.schedule();
     }
   }
 
@@ -72,7 +97,27 @@ class SyncService {
   }
 
   private notify(status: SyncStatus): void {
+    this.currentStatus = status;
     for (const listener of this.listeners) listener(status);
+  }
+
+  private async recordSync(): Promise<void> {
+    await settingsService.setLastSync(new Date().toISOString());
+    await this.schedule();
+  }
+
+  private async schedule(delay?: number): Promise<void> {
+    if (this.timer !== null) window.clearTimeout(this.timer);
+    const interval = delay ?? (await settingsService.getSyncIntervalMinutes()) * 60 * 1000;
+    this.timer = window.setTimeout(() => {
+      this.timer = null;
+      void this.syncNow().catch(error => {
+        this.notify({
+          status: "error",
+          message: error instanceof Error ? error.message : String(error),
+        });
+      });
+    }, interval);
   }
 }
 

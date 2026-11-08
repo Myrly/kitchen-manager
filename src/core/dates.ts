@@ -7,6 +7,13 @@ export function isoWeek(date: Date): number {
   return Math.ceil((((d.getTime() - yearStart.getTime()) / 86400000) + 1) / 7);
 }
 
+export function isoWeekYear(date: Date): number {
+  const thursday = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const day = thursday.getUTCDay() || 7;
+  thursday.setUTCDate(thursday.getUTCDate() + 4 - day);
+  return thursday.getUTCFullYear();
+}
+
 /** Monday of the ISO week containing `date`. */
 export function mondayOfWeek(date: Date): Date {
   const d = new Date(date);
@@ -29,6 +36,21 @@ export function weekDates(monday: Date): string[] {
 export function localDate(d: Date): string {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+export function formatFrenchDate(isoDate: string): string {
+  const date = new Date(`${isoDate}T12:00:00Z`);
+  const parts = new Intl.DateTimeFormat('fr-FR', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).formatToParts(date);
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find(value => value.type === type)?.value ?? '';
+  const weekday = part('weekday').replace(/\.$/, '');
+  return `${weekday.charAt(0).toLocaleUpperCase('fr-FR')}${weekday.slice(1)}, ${part('day')} ${part('month')} ${part('year')}`;
 }
 
 /** School week = civil week shifted so that `schoolWeek1` civil week = school week 1. */

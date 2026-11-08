@@ -14,10 +14,18 @@ const SCHEMA = [
      archived_at TEXT
    );`,
 
+  `CREATE TABLE IF NOT EXISTS culinary_group (
+     id          INTEGER PRIMARY KEY AUTOINCREMENT,
+     name        TEXT NOT NULL,
+     position    INTEGER NOT NULL DEFAULT 0,
+     archived_at TEXT
+   );`,
+
   `CREATE TABLE IF NOT EXISTS meal (
      id             INTEGER PRIMARY KEY AUTOINCREMENT,
      name           TEXT NOT NULL,
      meal_type_id   INTEGER NOT NULL REFERENCES meal_type(id),
+     culinary_group_id INTEGER REFERENCES culinary_group(id),
      delivery_height INTEGER NOT NULL,
      family         TEXT,
      archived_at    TEXT
@@ -36,6 +44,7 @@ const SCHEMA = [
      id          INTEGER PRIMARY KEY AUTOINCREMENT,
      name        TEXT NOT NULL,
      valid_days  TEXT NOT NULL DEFAULT '1,2,3,4,5',
+     position    INTEGER NOT NULL DEFAULT 0,
      archived_at TEXT
    );`,
 
@@ -60,6 +69,7 @@ const SCHEMA = [
      name                TEXT NOT NULL,
      color               TEXT,
      corresponding_fridge TEXT,
+     position            INTEGER NOT NULL DEFAULT 0,
      archived_at         TEXT
    );`,
 
@@ -71,6 +81,7 @@ const SCHEMA = [
      chain_id        INTEGER NOT NULL REFERENCES site_chain(id),
      weight_group_id INTEGER NOT NULL REFERENCES weight_group(id),
      max_size        TEXT NOT NULL DEFAULT '1/1' CHECK (max_size IN ('1/1','1/2','1/3')),
+     position        INTEGER NOT NULL DEFAULT 0,
      archived_at     TEXT
    );`,
 
@@ -79,7 +90,6 @@ const SCHEMA = [
      name      TEXT NOT NULL,
      size      TEXT NOT NULL,
      height    INTEGER NOT NULL,
-     capacity  REAL,
      formula   REAL,
      picture   TEXT,
      archived_at TEXT
@@ -165,6 +175,7 @@ const SCHEMA = [
      id          INTEGER PRIMARY KEY AUTOINCREMENT,
      name        TEXT NOT NULL,
      anchor_date TEXT NOT NULL,
+     serving_id  INTEGER NOT NULL REFERENCES serving(id),
      family      TEXT,
      frequency   INTEGER NOT NULL,
      active      INTEGER NOT NULL DEFAULT 1,
@@ -203,7 +214,7 @@ const SCHEMA = [
 ];
 
 const SYNC_TABLES = [
-  "meal_type", "meal", "allergen", "serving", "serving_price",
+  "meal_type", "culinary_group", "meal", "allergen", "serving", "serving_price",
   "weight_group", "site_chain", "site", "container", "meal_container",
   "menu", "menu_serving", "site_count", "menu_meal", "menu_meal_allergen",
   "production_sheet", "production_sheet_line", "rotation", "rotation_meal",
@@ -218,6 +229,52 @@ export async function runMigrations() {
       console.error('Migration failed on: ', sql, '\nWith error: ', e);
       throw e;
     }
+  }
+
+  for (const [table, orderColumn] of [
+    ["serving", "name"],
+    ["site_chain", "name"],
+    ["site", '"place"'],
+  ] as const) {
+    const tableInfo = await db.select<{ name: string }>(`PRAGMA table_info(${table})`);
+    if (!tableInfo.some(column => column.name === "position")) {
+      await db.execute(`ALTER TABLE ${table} ADD COLUMN position INTEGER NOT NULL DEFAULT 0`);
+      await db.execute(
+        `UPDATE ${table} AS current
+            SET position = (
+              SELECT COUNT(*) - 1 FROM ${table} preceding
+               WHERE preceding.${orderColumn} < current.${orderColumn}
+                  OR (preceding.${orderColumn} = current.${orderColumn}
+                      AND preceding.id < current.id)
+            )`,
+      );
+    }
+  }
+
+  const mealColumns = await db.select<{ name: string }>("PRAGMA table_info(meal)");
+  if (!mealColumns.some(column => column.name === "culinary_group_id")) {
+    await db.execute(
+      "ALTER TABLE meal ADD COLUMN culinary_group_id INTEGER REFERENCES culinary_group(id)",
+    );
+  }
+  const containerColumns = await db.select<{ name: string }>("PRAGMA table_info(container)");
+  if (containerColumns.some(column => column.name === "capacity")) {
+    await db.execute("ALTER TABLE container DROP COLUMN capacity");
+  }
+
+  const rotationColumns = await db.select<{ name: string }>("PRAGMA table_info(rotation)");
+  if (!rotationColumns.some(column => column.name === "serving_id")) {
+    await db.execute("ALTER TABLE rotation ADD COLUMN serving_id INTEGER REFERENCES serving(id)");
+    await db.execute(
+      `UPDATE rotation
+          SET serving_id = (
+            SELECT id FROM serving
+             WHERE archived_at IS NULL
+             ORDER BY position, id
+             LIMIT 1
+          )
+        WHERE serving_id IS NULL`,
+    );
   }
 
   await db.execute(

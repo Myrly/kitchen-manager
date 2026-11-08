@@ -25,6 +25,16 @@ export interface MenuMealRow {
 }
 
 class MenuService {
+  async listYears(): Promise<number[]> {
+    const rows = await db.select<{ year: number }>(
+      `SELECT DISTINCT CAST(strftime('%Y', date) AS INTEGER) AS year
+         FROM menu
+        WHERE strftime('%Y', date) IS NOT NULL
+        ORDER BY year DESC`,
+    );
+    return rows.map(row => row.year);
+  }
+
   /** The menu for one (date, serving), or null. */
   async getMenu(date: string, servingId: number): Promise<MenuCard | null> {
     const menu = await db.selectOne<{ id: number; closure_type: string | null }>(
@@ -37,7 +47,7 @@ class MenuService {
       `SELECT mm.id, mm.meal_id, mm.quantity_per_person, mm.unit_type, mm.status,
               mm.taste_rating, mm.comeback_level, mm.prep_difficulty, mm.feedback_note,
               m.name AS meal_name, mt.color AS type_color,
-              (SELECT json_group_array(json_object('name', a.name, 'color', a.color))
+              (SELECT json_group_array(json_object('id', a.id, 'name', a.name, 'color', a.color))
                  FROM menu_meal_allergen mma
                  JOIN allergen a ON a.id = mma.allergen_id
                 WHERE mma.menu_meal_id = mm.id) AS allergens

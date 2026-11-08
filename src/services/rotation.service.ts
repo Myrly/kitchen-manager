@@ -3,6 +3,8 @@ import { db } from './database/db.service';
 export interface RotationRule {
   id: number;
   name: string;
+  serving_id: number;
+  serving_name: string;
   family: string | null;
   frequency: number;
   anchor_date: string;
@@ -15,6 +17,9 @@ export interface RotationRule {
 export interface DueMeal {
   rotation_id: number;
   name: string;
+  serving_id: number;
+  serving_name: string;
+  serving_valid_days: string;
   family: string | null;
   frequency: number;
   last_used: string | null;
@@ -39,13 +44,15 @@ const MEMBERSHIP = `
       JOIN meal m ON m.archived_at IS NULL
                  AND ( m.family = r.family
                     OR m.id IN (SELECT meal_id FROM rotation_meal WHERE rotation_id = r.id) )
-     WHERE r.archived_at IS NULL
+     WHERE r.archived_at IS NULL AND r.serving_id IS NOT NULL
   ),
   use AS (
     SELECT mem.rotation_id, MAX(mn.date) AS last_used
       FROM member mem
+      JOIN rotation r ON r.id = mem.rotation_id
       JOIN menu_meal mm ON mm.meal_id = mem.meal_id
       JOIN menu mn      ON mn.id = mm.menu_id
+                       AND mn.serving_id = r.serving_id
      GROUP BY mem.rotation_id
   )`;
 
@@ -53,10 +60,12 @@ class RotationService {
   async listRules(): Promise<RotationRule[]> {
     const rows = await db.select<Omit<RotationRule, 'next_due'>>(
       `${MEMBERSHIP}
-       SELECT r.id, r.name, r.family, r.frequency, r.anchor_date, r.active,
+       SELECT r.id, r.name, r.serving_id, s.name AS serving_name,
+              r.family, r.frequency, r.anchor_date, r.active,
               u.last_used,
               (SELECT COUNT(*) FROM member mem WHERE mem.rotation_id = r.id) AS candidates
          FROM rotation r
+         JOIN serving s ON s.id = r.serving_id
          LEFT JOIN use u ON u.rotation_id = r.id
         WHERE r.archived_at IS NULL
         ORDER BY r.name`,
@@ -71,7 +80,7 @@ class RotationService {
   }
 
   async createRule(input: {
-    name: string; family: string | null; frequency: number; anchorDate: string;
+    name: string; family: string | null; frequency: number; anchorDate: string; servingId: number;
   }): Promise<number> {
     if (!input.name.trim()) throw new Error('Nom de règle requis.');
     if (!Number.isInteger(input.frequency) || input.frequency < 1)
@@ -79,9 +88,9 @@ class RotationService {
     return db.withLock(async () => {
       const id = await db.nextId();
       const row = await db.executeReturning<{ id: number }>(
-        `INSERT INTO rotation (id, name, family, frequency, anchor_date, active)
-         VALUES ($1, $2, $3, $4, $5, 1) RETURNING id`,
-        [id, input.name.trim(), input.family?.trim() || null, input.frequency, input.anchorDate],
+        `INSERT INTO rotation (id, name, family, frequency, anchor_date, serving_id, active)
+         VALUES ($1, $2, $3, $4, $5, $6, 1) RETURNING id`,
+        [id, input.name.trim(), input.family?.trim() || null, input.frequency, input.anchorDate, input.servingId],
       );
       if (!row) throw new Error('rotation: insert failed');
       return row.id;
@@ -103,12 +112,16 @@ class RotationService {
   async dueSlots(weekEnd: string): Promise<DueMeal[]> {
     const today = toIso(Date.now());
     const rows = await db.select<{
-      rotation_id: number; name: string; family: string | null; frequency: number;
+      rotation_id: number; name: string; serving_id: number; serving_name: string;
+      serving_valid_days: string; family: string | null; frequency: number;
       anchor_date: string; last_used: string | null;
     }>(
       `${MEMBERSHIP}
-       SELECT r.id AS rotation_id, r.name, r.family, r.frequency, r.anchor_date, u.last_used
+       SELECT r.id AS rotation_id, r.name, r.serving_id, s.name AS serving_name,
+              s.valid_days AS serving_valid_days,
+              r.family, r.frequency, r.anchor_date, u.last_used
          FROM rotation r
+         JOIN serving s ON s.id = r.serving_id
          LEFT JOIN use u ON u.rotation_id = r.id
         WHERE r.archived_at IS NULL AND r.active = 1`,
     );
@@ -127,7 +140,7 @@ class RotationService {
         `SELECT m.id AS meal_id, m.name, mt.color AS type_color,
                 (SELECT MAX(mn.date) FROM menu_meal mm
                    JOIN menu mn ON mn.id = mm.menu_id
-                  WHERE mm.meal_id = m.id) AS last
+                 WHERE mm.meal_id = m.id AND mn.serving_id = r.serving_id) AS last
            FROM rotation r
            JOIN meal m ON m.archived_at IS NULL
                       AND ( m.family = r.family
@@ -140,7 +153,9 @@ class RotationService {
       if (candidates.length === 0) continue;
 
       out.push({
-        rotation_id: r.rotation_id, name: r.name, family: r.family, frequency: r.frequency,
+        rotation_id: r.rotation_id, name: r.name, serving_id: r.serving_id,
+        serving_name: r.serving_name, serving_valid_days: r.serving_valid_days,
+        family: r.family, frequency: r.frequency,
         last_used: r.last_used, next_due,
         overdue: Math.max(0, Math.round((toDay(today) - toDay(next_due)) / DAY)),
         candidates: candidates.map(c => ({ meal_id: c.meal_id, name: c.name, type_color: c.type_color })),

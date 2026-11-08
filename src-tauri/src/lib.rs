@@ -60,6 +60,7 @@ pub fn run() {
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_sql::Builder::default().build())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
@@ -73,7 +74,10 @@ pub fn run() {
             sync::sync_now,
             sync::sync_ensure_ids,
             sync::sync_conflicts,
-            sync::resolve_sync_conflict
+            sync::resolve_sync_conflict,
+            sync::sync_export_database,
+            sync::sync_import_database,
+            sync::sync_reset_database
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
