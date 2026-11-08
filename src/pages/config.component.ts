@@ -182,7 +182,7 @@ export class ConfigComponent extends BaseComponent {
 
   override render() {
     return html`
-      <div class="h-full">
+      <div class="h-full min-h-0">
         <tabs-container .tabs=${this.tabs}></tabs-container>
       </div>
     `;

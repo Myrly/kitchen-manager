@@ -433,6 +433,6 @@ export class SettingsComponent extends BaseComponent {
       { title: "Base de données", content: this.renderDatabaseTab() },
       { title: "Année scolaire", content: this.renderSchoolYearTab() },
     ];
-    return html`<tabs-container .tabs=${tabs}></tabs-container>`;
+    return html`<tabs-container class="block h-full min-h-0" .tabs=${tabs}></tabs-container>`;
   }
 }

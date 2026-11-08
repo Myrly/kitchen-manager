@@ -21,7 +21,7 @@ use tauri_plugin_store::StoreExt;
 
 const DISCOVERY_PORT: u16 = 48_372;
 const MAX_SNAPSHOT_SIZE: u64 = 512 * 1024 * 1024;
-const PROTOCOL_VERSION: u32 = 3;
+const PROTOCOL_VERSION: u32 = 5;
 const SYNC_TABLES: &[&str] = &[
     "meal_type",
     "culinary_group",
@@ -33,17 +33,18 @@ const SYNC_TABLES: &[&str] = &[
     "site_chain",
     "site",
     "container",
-    "meal_container",
     "menu",
     "menu_serving",
-    "site_count",
     "menu_meal",
     "menu_meal_allergen",
-    "production_sheet",
-    "production_sheet_line",
+    "meal_production_setting",
+    "meal_production_part",
+    "production_batch",
+    "production_site",
+    "production_item",
+    "production_item_part",
     "rotation",
     "rotation_meal",
-    "site_max_container",
 ];
 const ID_TABLES: &[&str] = &[
     "meal_type",
@@ -58,10 +59,12 @@ const ID_TABLES: &[&str] = &[
     "container",
     "menu",
     "menu_serving",
-    "site_count",
     "menu_meal",
-    "production_sheet",
-    "production_sheet_line",
+    "meal_production_part",
+    "production_batch",
+    "production_site",
+    "production_item",
+    "production_item_part",
     "rotation",
 ];
 const NAMED_TABLES: &[&str] = &[
@@ -81,30 +84,35 @@ const SYNC_REFERENCES: &[(&str, &str, &str)] = &[
     ("culinary_group", "meal", "culinary_group_id"),
     ("meal", "menu_meal", "meal_id"),
     ("meal", "rotation_meal", "meal_id"),
-    ("meal", "meal_container", "meal_id"),
+    ("meal", "meal_production_setting", "meal_id"),
+    ("meal", "meal_production_setting", "inherited_from_meal_id"),
+    ("meal", "meal_production_part", "meal_id"),
+    ("meal", "production_item", "meal_id"),
     ("allergen", "menu_meal_allergen", "allergen_id"),
     ("serving", "serving_price", "serving_id"),
     ("serving", "menu", "serving_id"),
     ("serving", "menu_serving", "serving_id"),
     ("serving", "rotation", "serving_id"),
+    ("serving", "production_batch", "serving_id"),
     ("weight_group", "site", "weight_group_id"),
     ("site_chain", "site", "chain_id"),
-    ("site", "site_count", "site_id"),
-    ("site", "production_sheet", "site_id"),
-    ("site", "site_max_container", "site_id"),
-    ("container", "meal_container", "container_id"),
-    ("container", "production_sheet_line", "container_id"),
-    ("container", "site_max_container", "container_id"),
+    ("site", "production_site", "site_id"),
     ("menu", "menu_serving", "menu_id"),
-    ("menu", "site_count", "menu_id"),
     ("menu", "menu_meal", "menu_id"),
-    ("menu", "production_sheet", "menu_id"),
+    ("menu", "production_batch", "menu_id"),
     ("menu_meal", "menu_meal_allergen", "menu_meal_id"),
-    ("menu_meal", "production_sheet_line", "menu_meal_id"),
+    ("menu_meal", "production_item", "menu_meal_id"),
+    ("production_batch", "production_site", "batch_id"),
+    ("production_batch", "production_item", "batch_id"),
     (
-        "production_sheet",
-        "production_sheet_line",
-        "production_sheet_id",
+        "production_item",
+        "production_item_part",
+        "production_item_id",
+    ),
+    (
+        "production_item",
+        "production_item",
+        "inherited_from_item_id",
     ),
     ("rotation", "rotation_meal", "rotation_id"),
 ];
@@ -171,6 +179,12 @@ pub struct Conflict {
     pub remote_name: String,
     pub local_details: String,
     pub remote_details: String,
+}
+
+#[derive(Deserialize)]
+pub struct SqlTransactionStatement {
+    query: String,
+    values: Vec<serde_json::Value>,
 }
 
 #[derive(Clone, Serialize)]
@@ -715,6 +729,49 @@ fn merge_snapshot(database_path: &Path, snapshot_path: &Path) -> Result<(), Stri
                         AND incoming.serving_id = existing.serving_id
                       GROUP BY incoming.id"
                         .to_string()
+                } else if *table == "production_batch" {
+                    "SELECT incoming.id AS incoming_id, MIN(existing.id) AS existing_id
+                       FROM peer.production_batch incoming
+                       JOIN main.production_batch existing
+                         ON incoming.id <> existing.id AND incoming.menu_id = existing.menu_id
+                      GROUP BY incoming.id"
+                        .to_string()
+                } else if *table == "production_site" {
+                    "SELECT incoming.id AS incoming_id, MIN(existing.id) AS existing_id
+                       FROM peer.production_site incoming
+                       JOIN main.production_site existing
+                         ON incoming.id <> existing.id
+                        AND incoming.batch_id = existing.batch_id
+                        AND incoming.site_id = existing.site_id
+                      GROUP BY incoming.id"
+                        .to_string()
+                } else if *table == "production_item" {
+                    "SELECT incoming.id AS incoming_id, MIN(existing.id) AS existing_id
+                       FROM peer.production_item incoming
+                       JOIN main.production_item existing
+                         ON incoming.id <> existing.id
+                        AND incoming.batch_id = existing.batch_id
+                        AND incoming.menu_meal_id = existing.menu_meal_id
+                      GROUP BY incoming.id"
+                        .to_string()
+                } else if *table == "production_item_part" {
+                    "SELECT incoming.id AS incoming_id, MIN(existing.id) AS existing_id
+                       FROM peer.production_item_part incoming
+                       JOIN main.production_item_part existing
+                         ON incoming.id <> existing.id
+                        AND incoming.production_item_id = existing.production_item_id
+                        AND incoming.position = existing.position
+                      GROUP BY incoming.id"
+                        .to_string()
+                } else if *table == "meal_production_part" {
+                    "SELECT incoming.id AS incoming_id, MIN(existing.id) AS existing_id
+                       FROM peer.meal_production_part incoming
+                       JOIN main.meal_production_part existing
+                         ON incoming.id <> existing.id
+                        AND incoming.meal_id = existing.meal_id
+                        AND incoming.position = existing.position
+                      GROUP BY incoming.id"
+                        .to_string()
                 } else {
                     format!(
                         "SELECT incoming.id AS incoming_id, MIN(existing.id) AS existing_id
@@ -756,6 +813,45 @@ fn merge_snapshot(database_path: &Path, snapshot_path: &Path) -> Result<(), Stri
                         .await
                         .map(|_| ());
                     }
+                    if [
+                        "production_batch",
+                        "production_site",
+                        "production_item",
+                        "production_item_part",
+                        "meal_production_part",
+                    ]
+                    .contains(table)
+                        && remap_result.is_ok()
+                    {
+                        let update_columns = columns
+                            .iter()
+                            .filter(|column| column.as_str() != "id" && column.as_str() != "_sync_updated_at")
+                            .map(|column| {
+                                let quoted = quote_identifier(column);
+                                format!("{quoted} = (SELECT {quoted} FROM peer.{quoted_table} WHERE id = ?)")
+                            })
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        let update = format!(
+                            "UPDATE main.{quoted_table}
+                                SET {update_columns},
+                                    _sync_updated_at = (SELECT _sync_updated_at FROM peer.{quoted_table} WHERE id = ?)
+                              WHERE id = ?
+                                AND (SELECT _sync_updated_at FROM peer.{quoted_table} WHERE id = ?) >
+                                    _sync_updated_at"
+                        );
+                        let mut query = sqlx::query(AssertSqlSafe(update));
+                        for _ in columns.iter().filter(|column| column.as_str() != "id" && column.as_str() != "_sync_updated_at") {
+                            query = query.bind(incoming_id);
+                        }
+                        remap_result = query
+                            .bind(incoming_id)
+                            .bind(existing_id)
+                            .bind(incoming_id)
+                            .execute(&mut *transaction)
+                            .await
+                            .map(|_| ());
+                    }
                     if ORDER_TABLES.contains(table) && remap_result.is_ok() {
                         let update_order = format!(
                             "UPDATE main.{quoted_table}
@@ -788,6 +884,20 @@ fn merge_snapshot(database_path: &Path, snapshot_path: &Path) -> Result<(), Stri
                         );
                         if remap_result.is_ok() {
                             remap_result = sqlx::query(AssertSqlSafe(statement))
+                                .bind(existing_id)
+                                .bind(incoming_id)
+                                .execute(&mut *transaction)
+                                .await
+                                .map(|_| ());
+                        }
+                        if remap_result.is_ok() {
+                            let local_statement = format!(
+                                "UPDATE main.{} SET {} = ? WHERE {} = ?",
+                                quote_identifier(child),
+                                quote_identifier(foreign_key),
+                                quote_identifier(foreign_key),
+                            );
+                            remap_result = sqlx::query(AssertSqlSafe(local_statement))
                                 .bind(existing_id)
                                 .bind(incoming_id)
                                 .execute(&mut *transaction)
@@ -1064,6 +1174,59 @@ pub fn sync_ensure_ids(state: State<'_, SyncState>) -> Result<i64, String> {
     ensure_ids(&state.database_path, state.creator_id)
 }
 
+#[tauri::command]
+pub fn database_execute_transaction(
+    state: State<'_, SyncState>,
+    statements: Vec<SqlTransactionStatement>,
+) -> Result<(), String> {
+    if state.resetting.load(Ordering::SeqCst) {
+        return Err("La base de données est en cours de réinitialisation.".to_string());
+    }
+    let _guard = state
+        .database_gate
+        .lock()
+        .map_err(|error| error.to_string())?;
+    if state.resetting.load(Ordering::SeqCst) {
+        return Err("La base de données est en cours de réinitialisation.".to_string());
+    }
+    execute_sql_transaction(&state.database_path, statements)
+}
+
+fn execute_sql_transaction(
+    database_path: &Path,
+    statements: Vec<SqlTransactionStatement>,
+) -> Result<(), String> {
+    let mut connection = tauri::async_runtime::block_on(SqliteConnection::connect_with(
+        &database_options(database_path).foreign_keys(true),
+    ))
+    .map_err(|error| error.to_string())?;
+    tauri::async_runtime::block_on(async {
+        let mut transaction = connection.begin().await?;
+        for statement in statements {
+            let mut query = sqlx::query(AssertSqlSafe(statement.query.as_str()));
+            for value in statement.values {
+                query = match value {
+                    serde_json::Value::Null => query.bind(Option::<String>::None),
+                    serde_json::Value::Bool(value) => query.bind(i64::from(value)),
+                    serde_json::Value::Number(value) => match value.as_i64() {
+                        Some(value) => query.bind(value),
+                        None => query.bind(value.as_f64().ok_or_else(|| {
+                            sqlx::Error::Protocol(
+                                "Transaction numeric parameter is invalid.".to_string(),
+                            )
+                        })?),
+                    },
+                    serde_json::Value::String(value) => query.bind(value),
+                    value => query.bind(value.to_string()),
+                };
+            }
+            query.execute(&mut *transaction).await?;
+        }
+        transaction.commit().await
+    })
+    .map_err(|error| error.to_string())
+}
+
 fn ensure_ids(database_path: &Path, creator_id: u32) -> Result<i64, String> {
     let mut connection = open_database(database_path)?;
     let offset = i64::from(creator_id) * 1_000_000;
@@ -1093,27 +1256,28 @@ fn ensure_ids(database_path: &Path, creator_id: u32) -> Result<i64, String> {
             ("serving_price", "serving_id"),
             ("site", "chain_id"),
             ("site", "weight_group_id"),
-            ("meal_container", "meal_id"),
-            ("meal_container", "container_id"),
             ("menu", "serving_id"),
             ("menu_serving", "menu_id"),
             ("menu_serving", "serving_id"),
-            ("site_count", "menu_id"),
-            ("site_count", "site_id"),
             ("menu_meal", "menu_id"),
             ("menu_meal", "meal_id"),
             ("menu_meal_allergen", "menu_meal_id"),
             ("menu_meal_allergen", "allergen_id"),
-            ("production_sheet", "menu_id"),
-            ("production_sheet", "site_id"),
-            ("production_sheet_line", "production_sheet_id"),
-            ("production_sheet_line", "menu_meal_id"),
-            ("production_sheet_line", "container_id"),
+            ("meal_production_setting", "meal_id"),
+            ("meal_production_setting", "inherited_from_meal_id"),
+            ("meal_production_part", "meal_id"),
+            ("production_batch", "menu_id"),
+            ("production_batch", "serving_id"),
+            ("production_site", "batch_id"),
+            ("production_site", "site_id"),
+            ("production_item", "batch_id"),
+            ("production_item", "menu_meal_id"),
+            ("production_item", "meal_id"),
+            ("production_item", "inherited_from_item_id"),
+            ("production_item_part", "production_item_id"),
             ("rotation_meal", "rotation_id"),
             ("rotation_meal", "meal_id"),
             ("rotation", "serving_id"),
-            ("site_max_container", "site_id"),
-            ("site_max_container", "container_id"),
         ] {
             let query = format!(
                 "UPDATE {} SET {} = {} + ?
@@ -1761,7 +1925,9 @@ mod tests {
                            container_id INTEGER,
                            allergen_id INTEGER,
                            menu_meal_id INTEGER,
-                           production_sheet_id INTEGER,
+                           batch_id INTEGER,
+                           production_item_id INTEGER,
+                           inherited_from_item_id INTEGER,
                            rotation_id INTEGER,
                            _sync_updated_at TEXT NOT NULL
                          )"
@@ -1771,16 +1937,19 @@ mod tests {
                         "CREATE TABLE {quoted} (
                            row_key INTEGER PRIMARY KEY,
                            meal_id INTEGER,
+                           inherited_from_meal_id INTEGER,
                            container_id INTEGER,
                            rotation_id INTEGER,
                            allergen_id INTEGER,
                            menu_meal_id INTEGER,
                            menu_id INTEGER,
+                           batch_id INTEGER,
                            site_id INTEGER,
                            weight_group_id INTEGER,
                            chain_id INTEGER,
                            serving_id INTEGER,
-                           production_sheet_id INTEGER,
+                           production_item_id INTEGER,
+                           inherited_from_item_id INTEGER,
                            _sync_updated_at TEXT NOT NULL
                          )"
                     )
@@ -1836,6 +2005,81 @@ mod tests {
         });
     }
 
+    fn use_production_schema(path: &Path) {
+        let mut connection = open_database(path).unwrap();
+        tauri::async_runtime::block_on(async {
+            for table in [
+                "production_item_part",
+                "production_item",
+                "production_site",
+                "production_batch",
+            ] {
+                let query = format!("DROP TABLE {table}");
+                sqlx::query(AssertSqlSafe(query))
+                    .execute(&mut connection)
+                    .await
+                    .unwrap();
+            }
+            for schema in [
+                "CREATE TABLE production_batch (
+                   id INTEGER PRIMARY KEY,
+                   menu_id INTEGER NOT NULL UNIQUE,
+                   date TEXT NOT NULL,
+                   serving_id INTEGER NOT NULL,
+                   status TEXT NOT NULL,
+                   created_at TEXT NOT NULL,
+                   printed_at TEXT,
+                   completed_at TEXT,
+                   _sync_updated_at TEXT NOT NULL
+                 )",
+                "CREATE TABLE production_site (
+                   id INTEGER PRIMARY KEY,
+                   batch_id INTEGER NOT NULL,
+                   site_id INTEGER NOT NULL,
+                   included INTEGER NOT NULL,
+                   people_count INTEGER NOT NULL,
+                   weight_multiplier REAL NOT NULL,
+                   max_size TEXT NOT NULL,
+                   _sync_updated_at TEXT NOT NULL,
+                   UNIQUE(batch_id, site_id)
+                 )",
+                "CREATE TABLE production_item (
+                   id INTEGER PRIMARY KEY,
+                   batch_id INTEGER NOT NULL,
+                   menu_meal_id INTEGER,
+                   meal_id INTEGER NOT NULL,
+                   meal_name TEXT NOT NULL,
+                   delivery_height INTEGER NOT NULL,
+                   quantity_per_person REAL NOT NULL,
+                   unit_type TEXT NOT NULL,
+                   status TEXT NOT NULL,
+                   split_enabled INTEGER NOT NULL,
+                   max_per_gn1_1 REAL,
+                   allow_overfill INTEGER NOT NULL,
+                   inherited_from_item_id INTEGER,
+                   canceled_at TEXT,
+                   _sync_updated_at TEXT NOT NULL,
+                   UNIQUE(batch_id, menu_meal_id)
+                 )",
+                "CREATE TABLE production_item_part (
+                   id INTEGER PRIMARY KEY,
+                   production_item_id INTEGER NOT NULL,
+                   name TEXT NOT NULL,
+                   proportion_kind TEXT NOT NULL,
+                   proportion_value REAL,
+                   topping_quantity REAL,
+                   unit_type TEXT NOT NULL,
+                   max_per_gn1_1 REAL,
+                   position INTEGER NOT NULL,
+                   _sync_updated_at TEXT NOT NULL,
+                   UNIQUE(production_item_id, position)
+                 )",
+            ] {
+                sqlx::query(schema).execute(&mut connection).await.unwrap();
+            }
+        });
+    }
+
     fn insert_meal(path: &Path, id: i64, name: &str, details: &str, updated_at: &str) {
         let mut connection = open_database(path).unwrap();
         tauri::async_runtime::block_on(async {
@@ -1851,6 +2095,42 @@ mod tests {
             .await
             .unwrap();
         });
+    }
+
+    #[test]
+    fn database_transaction_rolls_back_every_statement_on_failure() {
+        let path = test_path("transaction-rollback");
+        create_fixture(&path);
+        let result = execute_sql_transaction(
+            &path,
+            vec![
+                SqlTransactionStatement {
+                    query: "INSERT INTO meal (id, name, details, _sync_updated_at) VALUES ($1, $2, $3, $4)".to_string(),
+                    values: vec![
+                        serde_json::json!(1),
+                        serde_json::json!("Plat"),
+                        serde_json::json!("données"),
+                        serde_json::json!("2026-01-01"),
+                    ],
+                },
+                SqlTransactionStatement {
+                    query: "INSERT INTO missing_table (id) VALUES ($1)".to_string(),
+                    values: vec![serde_json::json!(2)],
+                },
+            ],
+        );
+        assert!(result.is_err());
+        let mut connection = open_database(&path).unwrap();
+        let count = tauri::async_runtime::block_on(async {
+            sqlx::query("SELECT COUNT(*) AS count FROM meal")
+                .fetch_one(&mut connection)
+                .await
+                .unwrap()
+                .get::<i64, _>("count")
+        });
+        assert_eq!(count, 0);
+        drop(connection);
+        remove_file(&path);
     }
 
     #[test]
@@ -2046,6 +2326,159 @@ mod tests {
                 .get::<i64, _>("count")
         });
         assert_eq!(count, 1);
+        remove_file(&local);
+        remove_file(&peer);
+    }
+
+    #[test]
+    fn sync_deduplicates_concurrent_production_batches_and_children() {
+        let local = test_path("production-local");
+        let peer = test_path("production-peer");
+        create_fixture(&local);
+        create_fixture(&peer);
+        use_production_schema(&local);
+        use_production_schema(&peer);
+        let mut local_connection = open_database(&local).unwrap();
+        let mut peer_connection = open_database(&peer).unwrap();
+        tauri::async_runtime::block_on(async {
+            sqlx::query(
+                "INSERT INTO production_batch
+                   (id, menu_id, date, serving_id, status, created_at, _sync_updated_at)
+                 VALUES (100, 10, '2026-11-09', 5, 'todo', '2026-11-01', '2026-11-01T10:00:00.000Z')",
+            )
+            .execute(&mut local_connection)
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO production_site
+                   (id, batch_id, site_id, included, people_count, weight_multiplier, max_size, _sync_updated_at)
+                 VALUES (101, 100, 20, 1, 10, 1, '1/1', '2026-11-01T10:00:00.000Z')",
+            )
+            .execute(&mut local_connection)
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO production_item
+                   (id, batch_id, menu_meal_id, meal_id, meal_name, delivery_height,
+                    quantity_per_person, unit_type, status, split_enabled, allow_overfill, _sync_updated_at)
+                 VALUES (102, 100, 30, 40, 'Local', 10, 100, 'weight', 'todo', 0, 0, '2026-11-01T10:00:00.000Z')",
+            )
+            .execute(&mut local_connection)
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO production_item_part
+                   (id, production_item_id, name, proportion_kind, proportion_value,
+                    unit_type, position, _sync_updated_at)
+                 VALUES (103, 102, 'Local part', 'percent', 100, 'weight', 0, '2026-11-01T10:00:00.000Z')",
+            )
+            .execute(&mut local_connection)
+            .await
+            .unwrap();
+
+            sqlx::query(
+                "INSERT INTO production_batch
+                   (id, menu_id, date, serving_id, status, created_at, _sync_updated_at)
+                 VALUES (200, 10, '2026-11-09', 5, 'ongoing', '2026-11-01', '2026-11-02T10:00:00.000Z')",
+            )
+            .execute(&mut peer_connection)
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO production_site
+                   (id, batch_id, site_id, included, people_count, weight_multiplier, max_size, _sync_updated_at)
+                 VALUES (201, 200, 20, 1, 20, 1, '1/2', '2026-11-02T10:00:00.000Z')",
+            )
+            .execute(&mut peer_connection)
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO production_item
+                   (id, batch_id, menu_meal_id, meal_id, meal_name, delivery_height,
+                    quantity_per_person, unit_type, status, split_enabled, allow_overfill, _sync_updated_at)
+                 VALUES (202, 200, 30, 40, 'Remote', 12, 120, 'weight', 'ongoing', 0, 0, '2026-11-02T10:00:00.000Z')",
+            )
+            .execute(&mut peer_connection)
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO production_item_part
+                   (id, production_item_id, name, proportion_kind, proportion_value,
+                    unit_type, position, _sync_updated_at)
+                 VALUES (203, 202, 'Remote part', 'percent', 100, 'weight', 0, '2026-11-02T10:00:00.000Z')",
+            )
+            .execute(&mut peer_connection)
+            .await
+            .unwrap();
+        });
+        drop(local_connection);
+        drop(peer_connection);
+
+        merge_snapshot(&local, &peer).unwrap();
+
+        let mut connection = open_database(&local).unwrap();
+        let results = tauri::async_runtime::block_on(async {
+            let batch = sqlx::query(
+                "SELECT COUNT(*) AS count, MIN(id) AS id, MIN(status) AS status FROM production_batch",
+            )
+            .fetch_one(&mut connection)
+            .await
+            .unwrap();
+            let site = sqlx::query(
+                "SELECT COUNT(*) AS count, MIN(batch_id) AS batch_id, MIN(people_count) AS people_count
+                   FROM production_site",
+            )
+            .fetch_one(&mut connection)
+            .await
+            .unwrap();
+            let item = sqlx::query(
+                "SELECT COUNT(*) AS count, MIN(batch_id) AS batch_id, MIN(id) AS id, MIN(meal_name) AS meal_name
+                   FROM production_item",
+            )
+            .fetch_one(&mut connection)
+            .await
+            .unwrap();
+            let part = sqlx::query(
+                "SELECT COUNT(*) AS count, MIN(production_item_id) AS item_id, MIN(name) AS name
+                   FROM production_item_part",
+            )
+            .fetch_one(&mut connection)
+            .await
+            .unwrap();
+            (
+                (
+                    batch.get::<i64, _>("count"),
+                    batch.get::<i64, _>("id"),
+                    batch.get::<String, _>("status"),
+                ),
+                (
+                    site.get::<i64, _>("count"),
+                    site.get::<i64, _>("batch_id"),
+                    site.get::<i64, _>("people_count"),
+                ),
+                (
+                    item.get::<i64, _>("count"),
+                    item.get::<i64, _>("batch_id"),
+                    item.get::<i64, _>("id"),
+                    item.get::<String, _>("meal_name"),
+                ),
+                (
+                    part.get::<i64, _>("count"),
+                    part.get::<i64, _>("item_id"),
+                    part.get::<String, _>("name"),
+                ),
+            )
+        });
+        assert_eq!(
+            results,
+            (
+                (1, 100, "ongoing".to_string()),
+                (1, 100, 20),
+                (1, 100, 102, "Remote".to_string()),
+                (1, 102, "Remote part".to_string())
+            )
+        );
+        drop(connection);
         remove_file(&local);
         remove_file(&peer);
     }

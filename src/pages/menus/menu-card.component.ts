@@ -2,8 +2,11 @@ import { html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { BaseComponent } from '../../core/base.component';
 import { menuService, type MenuCard } from '../../services/menu.service';
+import { productionService } from '../../services/production.service';
+import { router } from '../../core/router.service';
 import { MenuMealRow } from '../../services/menu.service';
-import { STATUS_LABEL, CLOSURE_LABEL } from '../../types/enums';
+import { CLOSURE_LABEL } from '../../types/enums';
+import { statusBadge } from '../../ui/core/status-badge';
 // import { allergenService } from '../../services/config/allergen.service';
 import './meal-quick-add.component';
 import './allergen-picker.component'
@@ -18,6 +21,7 @@ export class MenuCardComponent extends BaseComponent {
 
   @state() private closing = false;
   @state() private qtyFor: MenuMealRow | null = null;
+  @state() private productionError = '';
 
   private async refresh() {
     this.dispatchEvent(new CustomEvent('menu-changed', { bubbles: true, composed: true }));
@@ -35,12 +39,33 @@ export class MenuCardComponent extends BaseComponent {
     this.refresh();
   }
 
+  private async removeMeal(menuMealId: number, mealName: string): Promise<void> {
+    if (!window.confirm(`Retirer « ${mealName} » de ce menu ?`)) return;
+    try {
+      await menuService.removeMeal(menuMealId);
+      this.refresh();
+    } catch (error) {
+      this.productionError = error instanceof Error ? error.message : String(error);
+    }
+  }
+
   private async saveQty(detail: { value: number; unit: string }) {
     if (this.qtyFor && !Number.isNaN(detail.value) && detail.value >= 0) {
       await menuService.updateQuantity(this.qtyFor.id, detail.value, detail.unit as 'weight' | 'count');
     }
     this.qtyFor = null;
     this.refresh();
+  }
+
+  private async openProduction() {
+    if (!this.card) return;
+    try {
+      const batchId = this.card.production_batch_id
+        ?? await productionService.start(this.card.id);
+      router.navigate(`/production?batchId=${batchId}`);
+    } catch (error) {
+      this.productionError = error instanceof Error ? error.message : String(error);
+    }
   }
 
 
@@ -91,11 +116,12 @@ export class MenuCardComponent extends BaseComponent {
         <div class="flex flex-col gap-1 items-center justify-between">
           <span class="text-sm font-medium text-gray-700 truncate whitespace-nowrap">${this.servingName}</span>
           <div class="flex items-center gap-2">
-            <span class="text-xs px-2 py-0.5 rounded-full ${this.statusPill(this.card.status)}">
-              ${STATUS_LABEL[this.card.status]}
-            </span>
-            <button @click=${() => (this.closing = true)}
+            ${this.card.production_status
+              ? statusBadge(this.card.production_status)
+              : statusBadge(this.card.status, 'menu')}
+            ${!this.card.production_batch_id ? html`<button @click=${() => (this.closing = true)}
                     class="text-xs text-gray-400 hover:text-gray-600 cursor-pointer">Fermer</button>
+            ` : html`<span class="text-xs text-gray-500 inline-flex items-center gap-1"><i con="lock-keyhole" class="h-3 w-3"></i> Verrouillé</span>`}
           </div>
         </div>
 
@@ -109,15 +135,20 @@ export class MenuCardComponent extends BaseComponent {
                       style=${mm.type_color ? `color:${mm.type_color}` : ''}>
                   ${mm.meal_name}
                 </span>
-                <span @dblclick=${() => (this.qtyFor = mm)}
-                      class="text-xs text-gray-500 cursor-pointer select-none hover:text-gray-800 shrink-0"
-                      title="Double-cliquer pour modifier">
+                <span @dblclick=${() => !this.card?.production_batch_id && (this.qtyFor = mm)}
+                      class="text-xs text-gray-500 ${this.card?.production_batch_id ? '' : 'cursor-pointer hover:text-gray-800'} select-none shrink-0"
+                      title=${this.card?.production_batch_id ? '' : 'Double-cliquer pour modifier'}>
                   ${mm.quantity_per_person}${mm.unit_type === 'weight' ? ' g' : ' ×'}
                 </span>
-                <button @click=${() => this.cycleStatus(String(mm.id), mm.status)}
-                        class="text-xs px-2 py-0.5 rounded cursor-pointer shrink-0 ${this.statusPill(mm.status)}">
-                  ${STATUS_LABEL[mm.status]}
+                ${this.card?.production_batch_id ? nothing : html`<button @click=${() => this.cycleStatus(String(mm.id), mm.status)}
+                        class="shrink-0 cursor-pointer">
+                  ${statusBadge(mm.status, 'menu')}
                 </button>
+                <button @click=${() => this.removeMeal(mm.id, mm.meal_name)}
+                        class="flex h-5 w-5 shrink-0 items-center justify-center rounded text-gray-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                        aria-label=${`Retirer ${mm.meal_name} du menu`}>
+                  <i con="x" class="h-3 w-3"></i>
+                </button>`}
               </div>
 
               <div class="flex items-center justify-between">
@@ -132,21 +163,31 @@ export class MenuCardComponent extends BaseComponent {
                       </span>`)
                   : html`<span class="text-[10px] text-gray-300">Aucun allergène</span>`}
                 </div>
-                <allergen-picker .menuMealId=${mm.id}
+                ${this.card?.production_batch_id ? nothing : html`<allergen-picker .menuMealId=${mm.id}
                                  .selected=${allergens.map(allergen => allergen.id)}
                                  .hasAllergens=${allergens.length > 0}
-                                 @allergens-changed=${() => this.refresh()}></allergen-picker>
+                                 @allergens-changed=${() => this.refresh()}></allergen-picker>`}
               </div>
             </div>`;
         })}
 
-        <quantity-modal .open=${!!this.qtyFor} .value=${this.qtyFor?.quantity_per_person ?? 0}
+        <quantity-modal .open=${!this.card?.production_batch_id && !!this.qtyFor} .value=${this.qtyFor?.quantity_per_person ?? 0}
           .unit=${this.qtyFor?.unit_type ?? 'weight'}
           @save=${(e: CustomEvent) => this.saveQty(e.detail)}
           @close=${() => (this.qtyFor = null)}></quantity-modal>
 
-        <meal-quick-add .servingId=${this.servingId} .menuId=${this.card.id}
-          .addDate=${this.date}></meal-quick-add>
+        ${this.card.production_batch_id
+          ? html`<button @click=${this.openProduction}
+                   class="w-full px-3 py-1.5 text-sm rounded-lg bg-lime-900 text-white hover:bg-lime-800 cursor-pointer">
+                   Voir la production
+                 </button>`
+          : html`<button @click=${this.openProduction}
+                   class="w-full px-3 py-1.5 text-sm rounded-lg bg-lime-900 text-white hover:bg-lime-800 cursor-pointer">
+                   Produire
+                 </button>
+                 <meal-quick-add .servingId=${this.servingId} .menuId=${this.card.id}
+                   .addDate=${this.date}></meal-quick-add>`}
+        ${this.productionError ? html`<p class="text-xs text-red-600" role="alert">${this.productionError}</p>` : nothing}
 
         ${this.closing ? html`
           <div class="absolute inset-0 z-30 bg-white rounded-xl
@@ -160,12 +201,6 @@ export class MenuCardComponent extends BaseComponent {
           </div>` : nothing}
 
       </div>`;
-  }
-
-  private statusPill(s: string) {
-    return s === 'done' ? 'bg-green-100 text-green-700'
-         : s === 'doing' ? 'bg-amber-100 text-amber-700'
-         : 'bg-gray-100 text-gray-600';
   }
 
   private async startMenu() { await menuService.ensureMenu(this.date, this.servingId); this.refresh(); }

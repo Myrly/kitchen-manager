@@ -174,7 +174,7 @@ export class MealsComponent extends BaseComponent {
     if (this.loading) return html`<app-loader></app-loader>`;
 
     return html`
-      <div class="h-full">
+      <div class="h-full min-h-0">
         <tabs-container .tabs=${this.tabs}></tabs-container>
       </div>
 
@@ -205,9 +205,9 @@ export class MealsComponent extends BaseComponent {
           </button>
         </div>
 
-        <div class="rounded-xl border border-gray-200">
+        <div class="max-h-[calc(100vh-18rem)] overflow-auto rounded-xl border border-gray-200">
           <table class="w-full rounded-xl">
-            <thead class="bg-gray-50 border-b border-gray-200">
+            <thead class="sticky top-0 z-10 border-b border-gray-200 bg-gray-50">
               <tr>
                 <th class="text-left px-6 py-3 text-xs font-medium text-gray-500 uppercase">Nom</th>
                 <th class="text-left px-6 py-3 text-xs font-medium text-gray-500 uppercase">Type</th>
@@ -226,9 +226,15 @@ export class MealsComponent extends BaseComponent {
                   </th>
                 </tr>
                 ${group.meals.map(m => html`
-                <tr class="hover:bg-gray-50"
-                    style=${m.type_color ? `background:${m.type_color}14` : ''}>
-                  <td class="px-6 py-3 text-sm font-medium text-gray-900">${m.name}</td>
+                <tr class="hover:bg-gray-50">
+                  <td class="px-6 py-3 text-sm font-medium text-gray-900">
+                    <span class="flex min-h-6 items-center gap-3">
+                      ${m.type_color
+                        ? html`<span class="h-6 w-4 shrink-0 rounded-sm" style="background:${m.type_color}"></span>`
+                        : html`<span class="h-6 w-4 shrink-0"></span>`}
+                      ${m.name}
+                    </span>
+                  </td>
                   <td class="px-6 py-3 text-sm text-gray-600">${m.type_name ?? '—'}</td>
 
                   <td class="px-6 py-3 text-sm">

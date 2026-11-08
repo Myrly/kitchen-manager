@@ -58,7 +58,17 @@ export class TabsComponents extends BaseComponent {
       <style>
         .tabs-strip::-webkit-scrollbar { display: none; }
       </style>
-      <div class="flex flex-col gap-2">
+      <style>
+        tabs-container { display: block; min-height: 0; height: 100%; }
+        tabs-container .tabs-content {
+          display: block;
+          min-height: 0;
+          max-height: calc(100vh - 13rem);
+          overflow: visible;
+        }
+        tabs-container .tabs-content > entity-table { display: block; min-height: 0; }
+      </style>
+      <div class="flex h-full min-h-0 flex-col gap-2">
         <div
           class="tabs-strip flex w-full gap-1 text-nowrap
                  ${this.overflowing ? 'overflow-x-auto overflow-y-hidden' : 'overflow-hidden'}"
@@ -75,7 +85,7 @@ export class TabsComponents extends BaseComponent {
             </button>
           `)}
         </div>
-        <div class="bg-white border border-gray-200 rounded-xl p-6">
+        <div class="tabs-content min-h-0 rounded-xl border border-gray-200 bg-white p-6">
           ${this.activeTab?.content}
         </div>
       </div>

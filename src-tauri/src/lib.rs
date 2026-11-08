@@ -73,6 +73,7 @@ pub fn run() {
             device_id,
             sync::sync_now,
             sync::sync_ensure_ids,
+            sync::database_execute_transaction,
             sync::sync_conflicts,
             sync::resolve_sync_conflict,
             sync::sync_export_database,

@@ -17,14 +17,17 @@ class CulinaryGroupService {
     );
   }
 
-  async create(name: string): Promise<void> {
-    await db.withLock(async () => {
+  async create(name: string): Promise<number> {
+    const normalizedName = name.trim();
+    if (!normalizedName) throw new Error("Le nom de la catégorie ne peut pas être vide.");
+    return db.withLock(async () => {
       const id = await db.nextId();
       await db.execute(
         `INSERT INTO culinary_group (id, name, position)
          VALUES ($1, $2, COALESCE((SELECT MAX(position) + 1 FROM culinary_group), 0))`,
-        [id, name],
+        [id, normalizedName],
       );
+      return id;
     });
   }
 

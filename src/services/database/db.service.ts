@@ -5,6 +5,11 @@ import { getDeviceId } from "../device.service";
 import { invoke } from "@tauri-apps/api/core";
 import { settingsService } from "../settings.service";
 
+export interface SqlTransactionStatement {
+  query: string;
+  values: unknown[];
+}
+
 function getCreatorId(deviceId: string): number {
   let hash = 0x811c9dc5;
   for (let index = 0; index < deviceId.length; index++) {
@@ -82,6 +87,11 @@ class DBService {
   async executeReturning<T>(sql: string, params: unknown[] = []): Promise<T | null> {
     const rows = await this.dbOrThrow.select<T[]>(sql, params);
     return rows[0] ?? null;
+  }
+
+  async executeTransaction(statements: SqlTransactionStatement[]): Promise<void> {
+    if (!statements.length) return;
+    await invoke("database_execute_transaction", { statements });
   }
 
   /** Serializes compound writes in this process; it does not lock the database across devices. */

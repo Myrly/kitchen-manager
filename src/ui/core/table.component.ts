@@ -82,8 +82,16 @@ export class EntityTableComponent extends BaseComponent {
 
   override render() {
     return html`
-      <div data-table-wrap class="relative">
-        <div class="max-h-[calc(100vh-22rem)] min-h-48 overflow-auto rounded-xl border border-gray-200 bg-white">
+      <style>
+        entity-table { display: block; min-height: 0; }
+        entity-table [data-table-wrap] { min-height: 0; }
+        entity-table [data-table-scroll] {
+          max-height: calc(100vh - 19rem);
+          overflow: auto;
+        }
+      </style>
+      <div data-table-wrap class="relative flex min-h-0 flex-col">
+        <div data-table-scroll class="min-h-0 overflow-auto rounded-xl border border-gray-200 bg-white">
           <table class="w-full">
             <thead class="sticky top-0 z-10 border-b border-gray-200 bg-gray-50">
               <tr>
@@ -112,7 +120,7 @@ export class EntityTableComponent extends BaseComponent {
           </table>
         </div>
 
-        ${this.create ? html`<div class="flex justify-end mt-3">
+        ${this.create ? html`<div class="flex shrink-0 justify-end mt-3">
                   <button @click=${() => this.openCreate()}
                           class="px-4 py-2 text-sm rounded-lg bg-slate-900 text-white hover:bg-slate-700 cursor-pointer">+ Ajouter</button>
                 </div>`

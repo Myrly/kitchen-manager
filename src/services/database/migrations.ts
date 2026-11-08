@@ -95,13 +95,6 @@ const SCHEMA = [
      archived_at TEXT
    );`,
 
-  `CREATE TABLE IF NOT EXISTS meal_container (
-     meal_id      INTEGER NOT NULL REFERENCES meal(id),
-     container_id INTEGER NOT NULL REFERENCES container(id),
-     max_weight   REAL NOT NULL,
-     PRIMARY KEY (meal_id, container_id)
-   );`,
-
   // ─── DAILY ───────────────────────────────────────────────────
   `CREATE TABLE IF NOT EXISTS menu (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -116,13 +109,6 @@ const SCHEMA = [
      menu_id    INTEGER NOT NULL REFERENCES menu(id),
      serving_id INTEGER NOT NULL REFERENCES serving(id),
      price      REAL NOT NULL
-   );`,
-
-  `CREATE TABLE IF NOT EXISTS site_count (
-     id               INTEGER PRIMARY KEY AUTOINCREMENT,
-     menu_id          INTEGER NOT NULL REFERENCES menu(id),
-     site_id          INTEGER NOT NULL REFERENCES site(id),
-     amount_of_people INTEGER NOT NULL
    );`,
 
    `CREATE TABLE IF NOT EXISTS menu_meal (
@@ -146,28 +132,82 @@ const SCHEMA = [
    );`,
 
   // ─── PRODUCTION ──────────────────────────────────────────────
-  `CREATE TABLE IF NOT EXISTS production_sheet (
-     id         INTEGER PRIMARY KEY AUTOINCREMENT,
-     menu_id    INTEGER NOT NULL REFERENCES menu(id),
-     site_id    INTEGER NOT NULL REFERENCES site(id),
-     name       TEXT NOT NULL,
-     created_at TEXT
+  `CREATE TABLE IF NOT EXISTS meal_production_setting (
+     meal_id INTEGER PRIMARY KEY REFERENCES meal(id),
+     split_enabled INTEGER NOT NULL DEFAULT 0,
+     max_per_gn1_1 REAL,
+     no_container INTEGER NOT NULL DEFAULT 0,
+     allow_overfill INTEGER NOT NULL DEFAULT 0,
+     inherited_from_meal_id INTEGER REFERENCES meal(id)
    );`,
 
-   `CREATE TABLE IF NOT EXISTS production_sheet_line (
-     id                       INTEGER PRIMARY KEY AUTOINCREMENT,
-     production_sheet_id      INTEGER NOT NULL REFERENCES production_sheet(id),
-     menu_meal_id             INTEGER NOT NULL REFERENCES menu_meal(id),
-     container_id             INTEGER NOT NULL REFERENCES container(id),
-     quantity_per_person      REAL NOT NULL,
-     unit_type                TEXT NOT NULL DEFAULT 'weight'
-      CHECK (unit_type IN ('weight','count')),
-     weight_multiplier        REAL NOT NULL,
-     unit_weight              REAL NOT NULL,
-     amount_of_people         INTEGER NOT NULL,
-     total_weight             REAL NOT NULL,
-     max_weight_per_container REAL NOT NULL,
-     container_count          REAL NOT NULL
+  `CREATE TABLE IF NOT EXISTS meal_production_part (
+     id INTEGER PRIMARY KEY,
+     meal_id INTEGER NOT NULL REFERENCES meal(id),
+     name TEXT NOT NULL,
+     proportion_kind TEXT NOT NULL CHECK (proportion_kind IN ('percent','weight','none')),
+     proportion_value REAL,
+     topping_quantity REAL,
+     unit_type TEXT NOT NULL DEFAULT 'weight' CHECK (unit_type IN ('weight','count')),
+     max_per_gn1_1 REAL,
+     no_container INTEGER NOT NULL DEFAULT 0,
+     position INTEGER NOT NULL DEFAULT 0,
+     UNIQUE(meal_id, position)
+   );`,
+
+  `CREATE TABLE IF NOT EXISTS production_batch (
+     id INTEGER PRIMARY KEY,
+     menu_id INTEGER NOT NULL UNIQUE REFERENCES menu(id),
+     date TEXT NOT NULL,
+     serving_id INTEGER NOT NULL REFERENCES serving(id),
+     status TEXT NOT NULL DEFAULT 'todo' CHECK (status IN ('todo','ongoing','done','canceled')),
+     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+     printed_at TEXT,
+     completed_at TEXT
+   );`,
+
+  `CREATE TABLE IF NOT EXISTS production_site (
+     id INTEGER PRIMARY KEY,
+     batch_id INTEGER NOT NULL REFERENCES production_batch(id),
+     site_id INTEGER NOT NULL REFERENCES site(id),
+     included INTEGER NOT NULL DEFAULT 1,
+     people_count INTEGER NOT NULL DEFAULT 0 CHECK (people_count >= 0),
+     weight_multiplier REAL NOT NULL DEFAULT 1,
+     max_size TEXT NOT NULL DEFAULT '1/1' CHECK (max_size IN ('1/1','1/2','1/3')),
+     UNIQUE(batch_id, site_id)
+   );`,
+
+  `CREATE TABLE IF NOT EXISTS production_item (
+     id INTEGER PRIMARY KEY,
+     batch_id INTEGER NOT NULL REFERENCES production_batch(id),
+     menu_meal_id INTEGER REFERENCES menu_meal(id),
+     meal_id INTEGER NOT NULL REFERENCES meal(id),
+     meal_name TEXT NOT NULL,
+     delivery_height INTEGER NOT NULL,
+     quantity_per_person REAL NOT NULL,
+     unit_type TEXT NOT NULL CHECK (unit_type IN ('weight','count')),
+     status TEXT NOT NULL DEFAULT 'todo' CHECK (status IN ('ongoing','todo','done','canceled')),
+     split_enabled INTEGER NOT NULL DEFAULT 0,
+     max_per_gn1_1 REAL,
+     no_container INTEGER NOT NULL DEFAULT 0,
+     allow_overfill INTEGER NOT NULL DEFAULT 0,
+     inherited_from_item_id INTEGER REFERENCES production_item(id),
+     canceled_at TEXT,
+     UNIQUE(batch_id, menu_meal_id)
+   );`,
+
+  `CREATE TABLE IF NOT EXISTS production_item_part (
+     id INTEGER PRIMARY KEY,
+     production_item_id INTEGER NOT NULL REFERENCES production_item(id),
+     name TEXT NOT NULL,
+     proportion_kind TEXT NOT NULL CHECK (proportion_kind IN ('percent','weight','none')),
+     proportion_value REAL,
+     topping_quantity REAL,
+     unit_type TEXT NOT NULL DEFAULT 'weight' CHECK (unit_type IN ('weight','count')),
+     max_per_gn1_1 REAL,
+     no_container INTEGER NOT NULL DEFAULT 0,
+     position INTEGER NOT NULL DEFAULT 0,
+     UNIQUE(production_item_id, position)
    );`,
 
   // ─── ROTATION ──────────────────────────────────────────────
@@ -186,13 +226,6 @@ const SCHEMA = [
      rotation_id INTEGER NOT NULL REFERENCES rotation(id),
      meal_id     INTEGER NOT NULL REFERENCES meal(id),
      PRIMARY KEY (rotation_id, meal_id)
-   );`,
-
-  `CREATE TABLE IF NOT EXISTS site_max_container (
-     site_id      INTEGER NOT NULL REFERENCES site(id),
-     container_id INTEGER NOT NULL REFERENCES container(id),
-     max_weight   REAL NOT NULL,
-     PRIMARY KEY (site_id, container_id)
    );`,
 
   // --- INFRASTRUCTURE ----------------------------------------
@@ -215,13 +248,20 @@ const SCHEMA = [
 
 const SYNC_TABLES = [
   "meal_type", "culinary_group", "meal", "allergen", "serving", "serving_price",
-  "weight_group", "site_chain", "site", "container", "meal_container",
-  "menu", "menu_serving", "site_count", "menu_meal", "menu_meal_allergen",
-  "production_sheet", "production_sheet_line", "rotation", "rotation_meal",
-  "site_max_container",
+  "weight_group", "site_chain", "site", "container",
+  "menu", "menu_serving", "menu_meal", "menu_meal_allergen",
+  "meal_production_setting", "meal_production_part", "production_batch",
+  "production_site", "production_item", "production_item_part",
+  "rotation", "rotation_meal",
 ];
 
 export async function runMigrations() {
+  await db.execute("DROP TABLE IF EXISTS production_sheet_line");
+  await db.execute("DROP TABLE IF EXISTS production_sheet");
+  await db.execute("DROP TABLE IF EXISTS site_count");
+  await db.execute("DROP TABLE IF EXISTS meal_container");
+  await db.execute("DROP TABLE IF EXISTS site_max_container");
+
   for (const sql of SCHEMA) {
     try {
       await db.execute(sql);
@@ -256,6 +296,17 @@ export async function runMigrations() {
     await db.execute(
       "ALTER TABLE meal ADD COLUMN culinary_group_id INTEGER REFERENCES culinary_group(id)",
     );
+  }
+  for (const [table, column] of [
+    ["meal_production_setting", "no_container"],
+    ["meal_production_part", "no_container"],
+    ["production_item", "no_container"],
+    ["production_item_part", "no_container"],
+  ] as const) {
+    const tableColumns = await db.select<{ name: string }>(`PRAGMA table_info(${table})`);
+    if (!tableColumns.some(existing => existing.name === column)) {
+      await db.execute(`ALTER TABLE ${table} ADD COLUMN ${column} INTEGER NOT NULL DEFAULT 0`);
+    }
   }
   const containerColumns = await db.select<{ name: string }>("PRAGMA table_info(container)");
   if (containerColumns.some(column => column.name === "capacity")) {

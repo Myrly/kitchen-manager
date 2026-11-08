@@ -20,6 +20,9 @@ export class EntityModalComponent extends BaseComponent {
 
   @state() private values: Record<string, unknown> = {};
   @state() private optionCache: Record<string, { value: string | number; label: string }[]> = {};
+  @state() private creatingOptionFor: string | null = null;
+  @state() private optionName = '';
+  @state() private optionError = '';
 
   private get fields(): FieldConfig[] {
     return (FIELD_SCHEMAS[this.type] ?? []).filter(f => !f.hideInForm);
@@ -29,6 +32,9 @@ export class EntityModalComponent extends BaseComponent {
   override updated(changed: Map<string, unknown>) {
     if (changed.has('open') && this.open) {
       this.values = this.record ? { ...this.record } : {};
+      this.creatingOptionFor = null;
+      this.optionName = '';
+      this.optionError = '';
       this.loadOptions();
     }
   }
@@ -44,6 +50,24 @@ export class EntityModalComponent extends BaseComponent {
 
   private set(key: string, value: unknown) {
     this.values = { ...this.values, [key]: value };
+  }
+
+  private async createOption(field: FieldConfig): Promise<void> {
+    const name = this.optionName.trim();
+    if (!field.createOption || !name) return;
+    this.optionError = '';
+    try {
+      const option = await field.createOption(name);
+      this.optionCache = {
+        ...this.optionCache,
+        [field.key]: [...(this.optionCache[field.key] ?? []), option],
+      };
+      this.set(field.key, option.value);
+      this.creatingOptionFor = null;
+      this.optionName = '';
+    } catch (error) {
+      this.optionError = error instanceof Error ? error.message : String(error);
+    }
   }
 
   private close() {
@@ -149,6 +173,31 @@ export class EntityModalComponent extends BaseComponent {
                   ${o.label}
                 </option>`)}
             </select>
+            ${f.createOption ? html`
+                ${this.creatingOptionFor === f.key ? html`
+                  <div class="mt-2 flex gap-2">
+                    <input type="text" .value=${this.optionName}
+                           @input=${(event: Event) => this.optionName = (event.currentTarget as HTMLInputElement).value}
+                           @keydown=${(event: KeyboardEvent) => {
+                             if (event.key === 'Enter') {
+                               event.preventDefault();
+                               void this.createOption(f);
+                             }
+                           }}
+                           placeholder="Nom de la catégorie"
+                           class="${base}">
+                    <button type="button" @click=${() => this.createOption(f)}
+                            class="shrink-0 rounded-lg bg-lime-800 px-3 py-2 text-sm text-white hover:bg-lime-700 cursor-pointer">
+                      Créer
+                    </button>
+                  </div>
+                  ${this.optionError ? html`<p class="mt-1 text-xs text-red-600" role="alert">${this.optionError}</p>` : ''}
+                ` : html`
+                  <button type="button" @click=${() => { this.creatingOptionFor = f.key; this.optionError = ''; }}
+                          class="mt-2 text-xs font-medium text-lime-800 hover:underline cursor-pointer">
+                    + Créer une catégorie culinaire
+                  </button>`}
+            ` : ''}
           </label>`;
       }
 
