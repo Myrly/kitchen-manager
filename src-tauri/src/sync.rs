@@ -14,7 +14,7 @@ use std::{
         Arc, Mutex,
     },
     thread,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_store::StoreExt;
@@ -150,6 +150,24 @@ struct Beacon {
     device_id: String,
     creator_id: u32,
     tcp_port: u16,
+    #[serde(default)]
+    reply: bool,
+    #[serde(default)]
+    tcp_discovery: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+struct TcpDiscovery {
+    kind: String,
+    protocol: u32,
+    device_id: String,
+    creator_id: u32,
+    tcp_port: u16,
+}
+
+enum ConnectionRequest {
+    Discovery(TcpDiscovery),
+    Sync(Handshake),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -210,6 +228,7 @@ impl SyncState {
                         app.clone(),
                         database_path.clone(),
                         device_id.clone(),
+                        Arc::clone(&peers),
                         Arc::clone(&database_gate),
                         Arc::clone(&resetting),
                         Arc::clone(&sync_epoch),
@@ -251,6 +270,7 @@ fn start_tcp_listener(
     app: AppHandle,
     database_path: PathBuf,
     device_id: String,
+    peers: Arc<Mutex<HashMap<String, Peer>>>,
     database_gate: Arc<Mutex<()>>,
     resetting: Arc<AtomicBool>,
     sync_epoch: Arc<AtomicU64>,
@@ -261,6 +281,7 @@ fn start_tcp_listener(
                 let app = app.clone();
                 let database_path = database_path.clone();
                 let device_id = device_id.clone();
+                let peers = Arc::clone(&peers);
                 let database_gate = Arc::clone(&database_gate);
                 let resetting = Arc::clone(&resetting);
                 let sync_epoch = Arc::clone(&sync_epoch);
@@ -270,6 +291,7 @@ fn start_tcp_listener(
                         &app,
                         &database_path,
                         &device_id,
+                        &peers,
                         &database_gate,
                         &resetting,
                         &sync_epoch,
@@ -302,19 +324,29 @@ fn start_discovery(
     let socket = UdpSocket::bind(("0.0.0.0", DISCOVERY_PORT))?;
     socket.set_broadcast(true)?;
     socket.set_read_timeout(Some(Duration::from_millis(500)))?;
+    let mut beacon = Beacon {
+        protocol: PROTOCOL_VERSION,
+        device_id: device_id.clone(),
+        creator_id: creator_id(&device_id),
+        tcp_port,
+        reply: false,
+        tcp_discovery: true,
+    };
+    let payload = serde_json::to_vec(&beacon).map_err(io::Error::other)?;
+    beacon.reply = true;
+    let reply_payload = serde_json::to_vec(&beacon).map_err(io::Error::other)?;
+    let tcp_announcement = Arc::new(TcpDiscovery {
+        kind: "discovery".to_string(),
+        protocol: PROTOCOL_VERSION,
+        device_id: device_id.clone(),
+        creator_id: creator_id(&device_id),
+        tcp_port,
+    });
     thread::spawn(move || {
-        let beacon = Beacon {
-            protocol: PROTOCOL_VERSION,
-            device_id: device_id.clone(),
-            creator_id: creator_id(&device_id),
-            tcp_port,
-        };
-        let Ok(payload) = serde_json::to_vec(&beacon) else {
-            return;
-        };
         let broadcast = SocketAddr::from(([255, 255, 255, 255], DISCOVERY_PORT));
         let mut last_announcement = SystemTime::UNIX_EPOCH;
         let mut buffer = [0_u8; 2048];
+        let mut last_tcp_announcement = HashMap::<String, Instant>::new();
 
         loop {
             if last_announcement.elapsed().unwrap_or_default() >= Duration::from_secs(2) {
@@ -326,19 +358,32 @@ fn start_discovery(
 
             match socket.recv_from(&mut buffer) {
                 Ok((length, source)) => {
-                    let Ok(beacon) = serde_json::from_slice::<Beacon>(&buffer[..length]) else {
-                        continue;
-                    };
-                    if beacon.protocol != PROTOCOL_VERSION || beacon.device_id == device_id {
-                        continue;
-                    }
-                    let peer = Peer {
-                        address: SocketAddr::new(source.ip(), beacon.tcp_port),
-                        device_id: beacon.device_id,
-                        creator_id: beacon.creator_id,
-                    };
-                    if let Ok(mut known_peers) = peers.lock() {
-                        known_peers.insert(peer.device_id.clone(), peer);
+                    match process_discovery(
+                        &socket,
+                        &buffer[..length],
+                        source,
+                        &device_id,
+                        &reply_payload,
+                        &peers,
+                    ) {
+                        Ok(Some(peer)) => {
+                            let due = last_tcp_announcement
+                                .get(&peer.device_id)
+                                .is_none_or(|last| last.elapsed() >= Duration::from_secs(10));
+                            if due {
+                                last_tcp_announcement.insert(peer.device_id, Instant::now());
+                                let announcement = Arc::clone(&tcp_announcement);
+                                thread::spawn(move || {
+                                    if let Err(error) =
+                                        send_tcp_discovery(peer.address, &announcement)
+                                    {
+                                        eprintln!("Sync TCP discovery response failed: {error}");
+                                    }
+                                });
+                            }
+                        }
+                        Ok(None) => {}
+                        Err(error) => eprintln!("Sync discovery response failed: {error}"),
                     }
                 }
                 Err(error)
@@ -355,6 +400,84 @@ fn start_discovery(
             }
         }
     });
+    Ok(())
+}
+
+fn process_discovery(
+    socket: &UdpSocket,
+    payload: &[u8],
+    source: SocketAddr,
+    device_id: &str,
+    reply_payload: &[u8],
+    peers: &Mutex<HashMap<String, Peer>>,
+) -> io::Result<Option<Peer>> {
+    let Ok(beacon) = serde_json::from_slice::<Beacon>(payload) else {
+        return Ok(None);
+    };
+    if beacon.protocol != PROTOCOL_VERSION || beacon.device_id == device_id || beacon.tcp_port == 0
+    {
+        return Ok(None);
+    }
+
+    let peer = Peer {
+        address: SocketAddr::new(source.ip(), beacon.tcp_port),
+        device_id: beacon.device_id,
+        creator_id: beacon.creator_id,
+    };
+    peers
+        .lock()
+        .map_err(|error| io::Error::other(error.to_string()))?
+        .insert(peer.device_id.clone(), peer.clone());
+
+    if !beacon.reply {
+        if let Err(error) = socket.send_to(reply_payload, source) {
+            eprintln!("Sync UDP discovery response failed: {error}");
+        }
+    }
+    Ok((!beacon.reply && beacon.tcp_discovery).then_some(peer))
+}
+
+fn send_tcp_discovery(address: SocketAddr, announcement: &TcpDiscovery) -> Result<(), String> {
+    let mut stream =
+        TcpStream::connect_timeout(&address, Duration::from_secs(3)).map_err(|e| e.to_string())?;
+    configure_stream(&stream)?;
+    write_json(&mut stream, announcement)
+}
+
+fn read_connection_request(stream: &mut TcpStream) -> Result<ConnectionRequest, String> {
+    let value: serde_json::Value = read_json(stream)?;
+    if value.get("kind").and_then(|kind| kind.as_str()) == Some("discovery") {
+        serde_json::from_value(value)
+            .map(ConnectionRequest::Discovery)
+            .map_err(|error| error.to_string())
+    } else {
+        serde_json::from_value(value)
+            .map(ConnectionRequest::Sync)
+            .map_err(|error| error.to_string())
+    }
+}
+
+fn register_tcp_discovery(
+    announcement: TcpDiscovery,
+    source: SocketAddr,
+    device_id: &str,
+    peers: &Mutex<HashMap<String, Peer>>,
+) -> Result<(), String> {
+    if announcement.protocol != PROTOCOL_VERSION
+        || announcement.device_id == device_id
+        || announcement.tcp_port == 0
+    {
+        return Err("Annonce de découverte réseau invalide.".to_string());
+    }
+    let peer = Peer {
+        address: SocketAddr::new(source.ip(), announcement.tcp_port),
+        device_id: announcement.device_id,
+        creator_id: announcement.creator_id,
+    };
+    peers
+        .lock()
+        .map_err(|error| error.to_string())?
+        .insert(peer.device_id.clone(), peer);
     Ok(())
 }
 
@@ -382,12 +505,19 @@ fn handle_connection(
     app: &AppHandle,
     database_path: &Path,
     device_id: &str,
+    peers: &Mutex<HashMap<String, Peer>>,
     database_gate: &Mutex<()>,
     resetting: &AtomicBool,
     sync_epoch: &AtomicU64,
 ) -> Result<(), String> {
     configure_stream(&stream)?;
-    let request: Handshake = read_json(&mut stream)?;
+    let request = match read_connection_request(&mut stream)? {
+        ConnectionRequest::Discovery(announcement) => {
+            let source = stream.peer_addr().map_err(|error| error.to_string())?;
+            return register_tcp_discovery(announcement, source, device_id, peers);
+        }
+        ConnectionRequest::Sync(request) => request,
+    };
     let handshake_epoch = sync_epoch.load(Ordering::SeqCst);
     let local_passphrase = read_passphrase(app)?;
     let error = if resetting.load(Ordering::SeqCst) {
@@ -1889,6 +2019,217 @@ pub fn resolve_sync_conflict(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tcp_discovery_works_when_udp_replies_are_lost() {
+        let mac_udp = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let windows_udp = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let mac_tcp = TcpListener::bind("127.0.0.1:0").unwrap();
+        let windows_tcp = TcpListener::bind("127.0.0.1:0").unwrap();
+        windows_udp
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let mac_peers = Mutex::new(HashMap::new());
+        let windows_peers = Mutex::new(HashMap::new());
+        let mac_beacon = Beacon {
+            protocol: PROTOCOL_VERSION,
+            device_id: "mac".to_string(),
+            creator_id: 1,
+            tcp_port: mac_tcp.local_addr().unwrap().port(),
+            reply: false,
+            tcp_discovery: true,
+        };
+        let windows_announcement = TcpDiscovery {
+            kind: "discovery".to_string(),
+            protocol: PROTOCOL_VERSION,
+            device_id: "windows".to_string(),
+            creator_id: 2,
+            tcp_port: windows_tcp.local_addr().unwrap().port(),
+        };
+        mac_udp
+            .send_to(
+                &serde_json::to_vec(&mac_beacon).unwrap(),
+                windows_udp.local_addr().unwrap(),
+            )
+            .unwrap();
+        let mut buffer = [0; 2048];
+        let (length, source) = windows_udp.recv_from(&mut buffer).unwrap();
+        let peer = process_discovery(
+            &windows_udp,
+            &buffer[..length],
+            source,
+            "windows",
+            b"unused UDP reply",
+            &windows_peers,
+        )
+        .unwrap()
+        .unwrap();
+
+        send_tcp_discovery(peer.address, &windows_announcement).unwrap();
+        let (mut stream, source) = mac_tcp.accept().unwrap();
+        configure_stream(&stream).unwrap();
+        let ConnectionRequest::Discovery(announcement) =
+            read_connection_request(&mut stream).unwrap()
+        else {
+            panic!("expected TCP discovery announcement");
+        };
+        register_tcp_discovery(announcement, source, "mac", &mac_peers).unwrap();
+        let windows_address = mac_peers.lock().unwrap()["windows"].address;
+        let _connection = TcpStream::connect_timeout(&windows_address, Duration::from_secs(2))
+            .expect("discovered Windows TCP listener should be reachable");
+        let _accepted = windows_tcp.accept().unwrap();
+    }
+
+    #[test]
+    fn tcp_discovery_rejects_invalid_peers() {
+        let peers = Mutex::new(HashMap::new());
+        for (protocol, device_id, tcp_port) in [
+            (PROTOCOL_VERSION + 1, "windows", 1234),
+            (PROTOCOL_VERSION, "mac", 1234),
+            (PROTOCOL_VERSION, "windows", 0),
+        ] {
+            let announcement = TcpDiscovery {
+                kind: "discovery".to_string(),
+                protocol,
+                device_id: device_id.to_string(),
+                creator_id: 1,
+                tcp_port,
+            };
+            assert!(register_tcp_discovery(
+                announcement,
+                "127.0.0.1:1234".parse().unwrap(),
+                "mac",
+                &peers,
+            )
+            .is_err());
+        }
+        assert!(peers.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn existing_sync_handshake_remains_compatible() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (mut server, _) = listener.accept().unwrap();
+        let legacy_handshake = serde_json::json!({
+            "protocol": PROTOCOL_VERSION,
+            "schema_version": PROTOCOL_VERSION,
+            "device_id": "windows",
+            "creator_id": 2,
+            "passphrase": "kitchen"
+        });
+        write_json(&mut client, &legacy_handshake).unwrap();
+        let ConnectionRequest::Sync(handshake) = read_connection_request(&mut server).unwrap()
+        else {
+            panic!("expected sync handshake");
+        };
+        assert_eq!(handshake.device_id, "windows");
+        assert_eq!(handshake.passphrase, "kitchen");
+    }
+
+    #[test]
+    fn discovery_reply_finds_peer_with_one_way_announcements() {
+        let mac = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let windows = UdpSocket::bind("127.0.0.1:0").unwrap();
+        mac.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        windows
+            .set_read_timeout(Some(Duration::from_millis(100)))
+            .unwrap();
+        let mac_peers = Mutex::new(HashMap::new());
+        let windows_peers = Mutex::new(HashMap::new());
+        let mac_beacon = serde_json::to_vec(&serde_json::json!({
+            "protocol": PROTOCOL_VERSION, "device_id": "mac", "creator_id": 1, "tcp_port": 1234
+        }))
+        .unwrap();
+        let mac_reply = serde_json::to_vec(&Beacon {
+            protocol: PROTOCOL_VERSION,
+            device_id: "mac".to_string(),
+            creator_id: 1,
+            tcp_port: 1234,
+            reply: true,
+            tcp_discovery: true,
+        })
+        .unwrap();
+        let windows_reply = serde_json::to_vec(&Beacon {
+            protocol: PROTOCOL_VERSION,
+            device_id: "windows".to_string(),
+            creator_id: 2,
+            tcp_port: 5678,
+            reply: true,
+            tcp_discovery: true,
+        })
+        .unwrap();
+
+        mac.send_to(&mac_beacon, windows.local_addr().unwrap())
+            .unwrap();
+        let mut buffer = [0; 2048];
+        let (length, source) = windows.recv_from(&mut buffer).unwrap();
+        assert!(process_discovery(
+            &windows,
+            &buffer[..length],
+            source,
+            "windows",
+            &windows_reply,
+            &windows_peers,
+        )
+        .unwrap()
+        .is_none());
+        let (length, source) = mac.recv_from(&mut buffer).unwrap();
+        process_discovery(
+            &mac,
+            &buffer[..length],
+            source,
+            "mac",
+            &mac_reply,
+            &mac_peers,
+        )
+        .unwrap();
+
+        let mac_peers = mac_peers.lock().unwrap();
+        assert_eq!(mac_peers["windows"].address.port(), 5678);
+        assert_eq!(mac_peers["windows"].creator_id, 2);
+        assert_eq!(windows_peers.lock().unwrap()["mac"].address.port(), 1234);
+        let error = windows.recv_from(&mut buffer).unwrap_err();
+        assert!(matches!(
+            error.kind(),
+            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+        ));
+    }
+
+    #[test]
+    fn discovery_ignores_own_and_incompatible_announcements() {
+        let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let sender = UdpSocket::bind("127.0.0.1:0").unwrap();
+        sender
+            .set_read_timeout(Some(Duration::from_millis(100)))
+            .unwrap();
+        let peers = Mutex::new(HashMap::new());
+        for payload in [
+            serde_json::json!({
+                "protocol": PROTOCOL_VERSION, "device_id": "mac", "creator_id": 1, "tcp_port": 1234
+            }),
+            serde_json::json!({
+                "protocol": PROTOCOL_VERSION + 1, "device_id": "windows", "creator_id": 2, "tcp_port": 5678
+            }),
+        ] {
+            process_discovery(
+                &receiver,
+                &serde_json::to_vec(&payload).unwrap(),
+                sender.local_addr().unwrap(),
+                "mac",
+                b"reply",
+                &peers,
+            )
+            .unwrap();
+        }
+        assert!(peers.lock().unwrap().is_empty());
+        let mut buffer = [0; 16];
+        let error = sender.recv_from(&mut buffer).unwrap_err();
+        assert!(matches!(
+            error.kind(),
+            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+        ));
+    }
 
     fn test_path(label: &str) -> PathBuf {
         let unique = SystemTime::now()
