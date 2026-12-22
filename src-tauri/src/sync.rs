@@ -368,6 +368,15 @@ fn emit_status(app: &AppHandle, status: &str, message: &str) {
     );
 }
 
+fn configure_stream(stream: &TcpStream) -> Result<(), String> {
+    // macOS and Windows accepted sockets inherit the listener's non-blocking mode.
+    stream
+        .set_nonblocking(false)
+        .and_then(|_| stream.set_read_timeout(Some(Duration::from_secs(120))))
+        .and_then(|_| stream.set_write_timeout(Some(Duration::from_secs(120))))
+        .map_err(|error| error.to_string())
+}
+
 fn handle_connection(
     mut stream: TcpStream,
     app: &AppHandle,
@@ -377,12 +386,7 @@ fn handle_connection(
     resetting: &AtomicBool,
     sync_epoch: &AtomicU64,
 ) -> Result<(), String> {
-    stream
-        .set_read_timeout(Some(Duration::from_secs(120)))
-        .map_err(|error| error.to_string())?;
-    stream
-        .set_write_timeout(Some(Duration::from_secs(120)))
-        .map_err(|error| error.to_string())?;
+    configure_stream(&stream)?;
     let request: Handshake = read_json(&mut stream)?;
     let handshake_epoch = sync_epoch.load(Ordering::SeqCst);
     let local_passphrase = read_passphrase(app)?;
@@ -427,15 +431,12 @@ fn handle_connection(
             || sync_epoch.load(Ordering::SeqCst) != handshake_epoch
             || read_passphrase(app)? != request.passphrase
         {
-            remove_file(&incoming);
             return Err("La phrase a changé pendant le transfert.".to_string());
         }
         merge_snapshot(database_path, &incoming)?;
         create_snapshot(database_path)?
     };
     send_snapshot(&mut stream, &response)?;
-    remove_file(&incoming);
-    remove_file(&response);
     emit_status(app, "synced", "Synchronisation terminée.");
     Ok(())
 }
@@ -452,12 +453,7 @@ fn sync_peer(
     let sync_epoch = state.sync_epoch.load(Ordering::SeqCst);
     let mut stream = TcpStream::connect_timeout(&peer.address, Duration::from_secs(5))
         .map_err(|error| error.to_string())?;
-    stream
-        .set_read_timeout(Some(Duration::from_secs(120)))
-        .map_err(|error| error.to_string())?;
-    stream
-        .set_write_timeout(Some(Duration::from_secs(120)))
-        .map_err(|error| error.to_string())?;
+    configure_stream(&stream)?;
 
     write_json(
         &mut stream,
@@ -513,13 +509,10 @@ fn sync_peer(
             || state.sync_epoch.load(Ordering::SeqCst) != sync_epoch
             || read_passphrase(app)? != passphrase
         {
-            remove_file(&incoming);
             return Err("La phrase a changé pendant le transfert.".to_string());
         }
         merge_snapshot(&state.database_path, &incoming)?;
     }
-    remove_file(&outgoing);
-    remove_file(&incoming);
     emit_status(app, "synced", "Synchronisation terminée.");
     Ok(())
 }
@@ -547,17 +540,34 @@ fn read_passphrase(app: &AppHandle) -> Result<String, String> {
         .unwrap_or_default())
 }
 
-fn create_snapshot(database_path: &Path) -> Result<PathBuf, String> {
-    let snapshot_path = temporary_path(database_path);
+/// A snapshot file that is deleted when dropped, including when a sync fails midway.
+struct TemporaryFile(PathBuf);
+
+impl std::ops::Deref for TemporaryFile {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TemporaryFile {
+    fn drop(&mut self) {
+        remove_file(&self.0);
+    }
+}
+
+fn create_snapshot(database_path: &Path) -> Result<TemporaryFile, String> {
+    let snapshot = TemporaryFile(temporary_path(database_path));
     let mut connection = open_database(database_path)?;
     tauri::async_runtime::block_on(async {
         sqlx::query("VACUUM INTO ?")
-            .bind(snapshot_path.to_string_lossy().to_string())
+            .bind(snapshot.to_string_lossy().to_string())
             .execute(&mut connection)
             .await
     })
     .map_err(|error| error.to_string())?;
-    Ok(snapshot_path)
+    Ok(snapshot)
 }
 
 fn temporary_path(database_path: &Path) -> PathBuf {
@@ -619,7 +629,7 @@ fn send_snapshot(stream: &mut TcpStream, path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn receive_snapshot(stream: &mut TcpStream, database_path: &Path) -> Result<PathBuf, String> {
+fn receive_snapshot(stream: &mut TcpStream, database_path: &Path) -> Result<TemporaryFile, String> {
     let mut length_bytes = [0_u8; 8];
     stream
         .read_exact(&mut length_bytes)
@@ -628,13 +638,12 @@ fn receive_snapshot(stream: &mut TcpStream, database_path: &Path) -> Result<Path
     if length == 0 || length > MAX_SNAPSHOT_SIZE {
         return Err("Taille de base de données reçue invalide.".to_string());
     }
-    let path = temporary_path(database_path);
-    let mut file = File::create(&path).map_err(|error| error.to_string())?;
+    let path = TemporaryFile(temporary_path(database_path));
+    let mut file = File::create(&*path).map_err(|error| error.to_string())?;
     let mut limited_stream = (&mut *stream).take(length);
     io::copy(&mut limited_stream, &mut file).map_err(|error| error.to_string())?;
     file.flush().map_err(|error| error.to_string())?;
     if file.metadata().map_err(|error| error.to_string())?.len() != length {
-        remove_file(&path);
         return Err("Le transfert de la base de données est incomplet.".to_string());
     }
     Ok(path)
@@ -1351,8 +1360,7 @@ pub fn sync_export_database(
         return Err("La base de données est en cours de réinitialisation.".to_string());
     }
     let snapshot = create_snapshot(&state.database_path)?;
-    let result = fs::copy(&snapshot, &destination).map_err(|error| error.to_string());
-    remove_file(&snapshot);
+    let result = fs::copy(&*snapshot, &destination).map_err(|error| error.to_string());
     result.map(|_| ())
 }
 
@@ -2095,6 +2103,43 @@ mod tests {
             .await
             .unwrap();
         });
+    }
+
+    #[test]
+    fn accepted_connections_wait_for_a_slow_peer() {
+        let source = test_path("transfer");
+        let payload = vec![7_u8; 8 * 1024 * 1024];
+        fs::write(&source, &payload).unwrap();
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = listener.local_addr().unwrap();
+
+        let client_source = source.clone();
+        let client = thread::spawn(move || {
+            let mut stream = TcpStream::connect(address).unwrap();
+            configure_stream(&stream).unwrap();
+            thread::sleep(Duration::from_millis(200));
+            send_snapshot(&mut stream, &client_source).unwrap();
+            thread::sleep(Duration::from_millis(200));
+            let received = receive_snapshot(&mut stream, &client_source).unwrap();
+            fs::read(&*received).unwrap()
+        });
+
+        let mut stream = loop {
+            match listener.accept() {
+                Ok((stream, _)) => break stream,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    thread::sleep(Duration::from_millis(10));
+                }
+                Err(error) => panic!("{error}"),
+            }
+        };
+        configure_stream(&stream).unwrap();
+        let received = receive_snapshot(&mut stream, &source).unwrap();
+        send_snapshot(&mut stream, &received).unwrap();
+
+        assert_eq!(client.join().unwrap(), payload);
+        remove_file(&source);
     }
 
     #[test]
